@@ -1,0 +1,31 @@
+name: 작업
+description: PR 하나로 끝나는 기능·설정 작업
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 배경
+      description: 왜 필요한가. 관련 명세(docs/) 링크.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 조건
+      description: docs/acceptance.md의 해당 문장. 문장 하나가 테스트 하나다.
+      placeholder: "- [ ] 20000x20000 PNG는 디코딩 전에 거부되고 상태가 FAILED가 된다"
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: 범위 밖
+      description: 이 작업에서 하지 않는 것.
+  - type: checkboxes
+    id: done
+    attributes:
+      label: 완료 기준
+      options:
+        - label: 완료 조건의 테스트가 모두 통과한다
+        - label: README에 설계 결정(왜)을 남겼다
+        - label: 성능 측정 대상이면 개선 전 수치를 기록했다 (docs/perf-plan.md)

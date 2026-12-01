@@ -1,0 +1,24 @@
+name: 버그
+description: 기대와 다르게 동작하는 것
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나
+      description: 기대한 동작과 실제 동작.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 재현 방법
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 근거
+      description: 로그, 응답, 스크린샷, 환경(배포/로컬).
