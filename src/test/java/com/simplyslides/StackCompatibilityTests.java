@@ -64,6 +64,19 @@ class StackCompatibilityTests {
 	}
 
 	@Test
+	void 이모지가_깨지지_않고_저장된다() {
+		jdbcTemplate.execute("CREATE TABLE emoji_check (v VARCHAR(10))");
+		try {
+			jdbcTemplate.update("INSERT INTO emoji_check VALUES (?)", "🎉");
+
+			String saved = jdbcTemplate.queryForObject("SELECT v FROM emoji_check", String.class);
+			assertThat(saved).isEqualTo("🎉");
+		} finally {
+			jdbcTemplate.execute("DROP TABLE emoji_check");
+		}
+	}
+
+	@Test
 	void Flyway_첫_마이그레이션이_MySQL에_적용된다() {
 		Map<String, Object> first = jdbcTemplate
 			.queryForMap("SELECT script, success FROM flyway_schema_history WHERE version = '1'");

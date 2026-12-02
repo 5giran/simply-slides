@@ -96,6 +96,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 ### Flyway 첫 마이그레이션은 문자 집합만 고정한다
 - [V1](src/main/resources/db/migration/V1__database_charset.sql)은 데이터베이스 기본 문자 집합을 `utf8mb4` / `utf8mb4_0900_ai_ci`로 고정한다. 테이블은 만들지 않는다.
 - 왜: 슬라이드 글자에 이모지가 들어올 수 있다. DB를 누가 어떤 옵션으로 만들었든(로컬, 테스트, 운영) 이후 테이블이 같은 문자 집합을 상속하게 한다.
+- 확인: StackCompatibilityTests에서 이모지(4바이트 문자)를 저장하고 그대로 읽어 본다.
 - 도메인 테이블을 지금 만들지 않은 이유: 컬럼과 타입은 각 기능을 구현할 때 정한다([ERD](docs/erd.md)).
 
 ### 스키마는 Flyway만 바꾼다
