@@ -14,10 +14,11 @@
 - 성공: 리소스 JSON을 그대로 반환한다(감싸는 봉투 없음).
 - 에러: RFC 9457 Problem Details(`application/problem+json`)에 `code` 필드를 더한다.
   ```json
-  { "type": "about:blank", "title": "Bad Request", "status": 400,
+  { "title": "Bad Request", "status": 400,
     "code": "LAYOUT_RULE_VIOLATION", "detail": "사진+글 레이아웃은 글이 필요합니다.",
     "violations": [ { "field": "...", "reason": "REQUIRED" } ] }
   ```
+  - `type`은 보내지 않는다. RFC 9457은 `type`이 없으면 `about:blank`(HTTP 상태 코드 말고 더 할 말이 없다는 뜻)로 본다.
   - 왜: 성공 여부는 HTTP 상태 코드가 이미 말해준다. 에러 형식은 표준을 따르고(Spring 기본 지원), 화면이 분기할 수 있게 고정된 `code`를 둔다.
 
 ### 동시 수정 (낙관적 락)
@@ -141,6 +142,7 @@
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | 허용하지 않는 파일 형식(JPEG, PNG, WebP 외) |
 | 428 | `PRECONDITION_REQUIRED` | 수정 요청에 If-Match가 없음 |
 | 429 | `RATE_LIMITED` | IP별 요청 횟수 초과. `Retry-After` |
+| 500 | `INTERNAL_ERROR` | 서버가 예상하지 못한 오류. 원인은 응답에 넣지 않고 서버 로그에만 남긴다 |
 | 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참. `Retry-After` |
 
 - 공유 토큰이 틀리면 401이 아니라 404다.
