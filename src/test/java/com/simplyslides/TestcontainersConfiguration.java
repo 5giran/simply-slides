@@ -14,7 +14,7 @@ import org.testcontainers.utility.DockerImageName;
  * 이미지 태그는 여기 한 곳에서만 고정한다(latest 금지).
  */
 @TestConfiguration(proxyBeanMethods = false)
-class TestcontainersConfiguration {
+public class TestcontainersConfiguration {
 
 	static final int GOTENBERG_PORT = 3000;
 
