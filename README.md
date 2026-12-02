@@ -16,6 +16,17 @@
 
 처음 실행할 때는 이미지를 내려받느라 3분쯤 걸린다.
 
+앱까지 컨테이너로 한꺼번에 띄우려면 docker compose를 쓴다(JDK 없이 Docker만 있으면 된다).
+
+```bash
+cp .env.example .env            # 비밀번호와 메모리 상한. 서버에서는 값을 바꾼다
+docker compose up -d --wait     # 앱, MySQL, Redis, MinIO, Gotenberg가 모두 준비될 때까지 기다린다
+curl localhost:8080/actuator/health
+docker compose down             # 데이터(volume)는 남는다. 지우려면 down -v
+```
+
+`.env`의 MySQL 비밀번호는 volume을 처음 만들 때만 적용된다. 나중에 바꾸려면 `docker compose down -v`로 volume을 지우고 다시 띄운다.
+
 ## 확인한 버전 (2026-12-01)
 
 고정 스택 전체가 Java 25 + Spring Boot 4.x에서 함께 빌드되고 동작하는지 첫날 확인했다([#2](https://github.com/5giran/simply-slides/issues/2)).
@@ -40,6 +51,9 @@
 | Redis | `redis:8.12` | 명세에 버전이 없어 최신 안정판으로 고정 |
 | MinIO | `cgr.dev/chainguard/minio@sha256:fdbc0d5b…` (RELEASE.2026-11-23) | 공식 이미지가 내려가서 대체. 아래 "호환성 문제" 참고 |
 | Gotenberg | `gotenberg/gotenberg:9.11-chromium` | LibreOffice가 빠진 chromium 전용 이미지 |
+| 앱 빌드 / 실행 | `eclipse-temurin:25-jdk-noble` / `eclipse-temurin:25-jre-noble` | [Dockerfile](Dockerfile). Ubuntu 24.04 기반 Temurin 25 |
+
+컨테이너 이미지 태그는 [TestcontainersConfiguration](src/test/java/com/simplyslides/TestcontainersConfiguration.java)(테스트)과 [compose.yaml](compose.yaml)(실행) 두 곳에 있고 같게 유지한다.
 
 확인 방법은 [StackCompatibilityTests](src/test/java/com/simplyslides/StackCompatibilityTests.java) 하나다. 컨테이너 네 개를 띄운 애플리케이션 컨텍스트에서 다음을 실제로 해 본다.
 
@@ -62,6 +76,7 @@
 - Spring Boot 4는 스타터 이름이 바뀌었다(`spring-boot-starter-webmvc`, `spring-boot-starter-flyway`, 기능별 `*-test` 스타터). 직접 쓰지 않고 start.spring.io가 만든 목록을 그대로 썼다.
 - Testcontainers 2.x는 모듈 이름과 패키지가 바뀌었다(`org.testcontainers:testcontainers-mysql`, `org.testcontainers.mysql.MySQLContainer`).
 - Gotenberg는 메이저 버전이 9다. `/health`와 `/forms/chromium/convert/html` 경로는 그대로 동작한다.
+- Spring Framework 7의 `ProblemDetail`은 `type`을 따로 정하지 않으면 JSON에서 생략한다(RFC 9457: 없으면 `about:blank`). [api.md](docs/api.md) 예시를 실제 응답에 맞췄다.
 - Java 25에서 테스트를 돌리면 Mockito(byte-buddy)가 에이전트를 동적으로 붙인다는 JVM 경고가 나온다. 동작에는 영향이 없어 그대로 두었다.
 
 ## 설계 결정
@@ -92,6 +107,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - scrimage는 처음 쓸 때 cwebp를 임시 폴더(`java.io.tmpdir`)에 풀고 실행 권한을 준다. 컨테이너의 `/tmp`가 읽기 전용이거나 `noexec`로 마운트되어 있으면 실패한다.
 - 피하는 방법: 이미지에 cwebp를 따로 두고 JVM 옵션 `-Dcom.sksamuel.scrimage.webp.binary.dir=<폴더>`로 가리킨다. 또는 `/tmp`를 실행 가능한 상태로 둔다.
 - amd64는 에뮬레이션으로만 확인했다. 실제 서버 아키텍처에서 한 번 더 확인한다.
+- 확인([#3](https://github.com/5giran/simply-slides/issues/3)): [Dockerfile](Dockerfile)로 만든 이미지에서 root가 아닌 사용자(`app`)로 WebP 변환을 돌렸다. cwebp가 `/tmp`에 풀리고 실행됐다(arm64). 그래서 `/tmp`는 그대로 두고 JVM 옵션은 더하지 않았다.
 
 ### Flyway 첫 마이그레이션은 문자 집합만 고정한다
 - [V1](src/main/resources/db/migration/V1__database_charset.sql)은 데이터베이스 기본 문자 집합을 `utf8mb4` / `utf8mb4_0900_ai_ci`로 고정한다. 테이블은 만들지 않는다.
@@ -106,8 +122,43 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 ### 테스트는 실제 컨테이너로 한다
 - MySQL과 Redis는 `@ServiceConnection`으로 연결 정보를 자동 주입한다. 접속 주소를 테스트 설정 파일에 적지 않는다.
 - Gotenberg는 Testcontainers 전용 모듈이 없어 `GenericContainer`로 띄우고 `/health`가 200이 될 때까지 기다린다.
-- 이미지 태그는 `TestcontainersConfiguration` 한 곳에서만 고정한다(`latest` 금지).
+- 테스트가 쓰는 이미지 태그는 `TestcontainersConfiguration` 한 곳에서만 고정한다(`latest` 금지). `compose.yaml`도 같은 태그를 쓴다.
 - MinIO와 Gotenberg의 접속 설정(프로퍼티 이름, 클라이언트 빈)은 아직 만들지 않았다. 쓰는 기능(#8 업로드, #14 PDF)에서 정한다.
+
+### 에러 응답: 봉투 없이, Problem Details + `code`
+- 성공은 리소스 JSON을 그대로, 에러는 RFC 9457 Problem Details(`application/problem+json`)에 `code`를 더해 내린다. 모든 예외를 [GlobalExceptionHandler](src/main/java/com/simplyslides/common/error/GlobalExceptionHandler.java) 한 곳에서 바꾼다.
+- 왜 봉투(`{success, data}`)가 없나: 성공 여부는 HTTP 상태 코드가 이미 말해 준다. 에러 모양은 직접 만들지 않고 표준을 따랐다(Spring이 기본 지원).
+- 왜 `code`인가: 화면은 사람이 읽는 문장(`detail`)이 아니라 고정된 `code`로 분기한다. 문장을 고쳐도 화면이 깨지지 않는다.
+- [ErrorCode](src/main/java/com/simplyslides/common/error/ErrorCode.java)는 [api.md](docs/api.md) 에러 코드 표와 1:1이다. 테스트가 문서의 표를 읽어 enum과 비교하므로 한쪽만 고치면 빌드가 깨진다.
+- 예외 클래스는 `ErrorCode`를 담는 `ApiException` 하나다. 기능별 예외 계층은 응답이 달라지지 않는 한 만들지 않는다.
+
+### 예상하지 못한 예외는 응답에서 숨긴다
+- 처리하지 못한 예외는 500 `INTERNAL_ERROR`만 내려가고, 예외 메시지와 스택은 서버 로그에만 남는다.
+- 왜: 예외 메시지에는 SQL, 테이블 이름, 내부 주소가 섞여 나올 수 있다. 사용자에게는 쓸모가 없고 공격자에게는 내부 구조의 힌트가 된다.
+- 확인: 테스트가 내부 주소가 든 예외를 던지고, 응답 본문에 그 문자열과 예외 클래스 이름이 없는지 본다.
+
+### Security: 지금은 전부 허용, 세션 없음, CSRF 끔
+- Spring Security는 의존성만 넣어도 모든 요청을 401로 막는다. 아직 인증 기능이 없어서 [SecurityConfig](src/main/java/com/simplyslides/common/config/SecurityConfig.java)에서 전부 허용했다. 편집 토큰 인증과 보안 헤더를 만들 때 좁힌다.
+- 세션 없음(stateless): 권한은 요청마다 토큰으로 판단한다. 서버가 로그인 상태를 기억하지 않으니 재시작하거나 서버를 늘려도 깨질 것이 없다.
+- CSRF 끔: CSRF는 브라우저가 쿠키를 자동으로 붙여 보내는 점을 노린 공격이다. 이 서비스는 쿠키로 인증하지 않고 화면이 토큰을 `Authorization` 헤더에 직접 넣는다. 다른 사이트가 사용자 권한으로 요청을 만들 수 없으므로 막을 대상이 없다.
+- 로그인이 없으므로 Spring Security가 기본 사용자와 임시 비밀번호를 만드는 자동 설정도 껐다.
+
+### compose: 호스트 포트는 app만 연다
+- [compose.yaml](compose.yaml)에서 `ports`가 있는 서비스는 app 하나다. MySQL, Redis, MinIO, Gotenberg는 compose 내부 네트워크에서 서비스 이름으로만 접근된다.
+- 왜: Gotenberg는 받은 주소를 그대로 여는 브라우저라서 바깥에 열리면 내부망을 들여다보는 통로(SSRF)가 된다. DB와 Redis도 앱 말고는 접속할 이유가 없다.
+- 앱은 `healthcheck` + `depends_on: service_healthy`로 MySQL과 Redis가 준비된 뒤에 시작한다. MySQL은 `127.0.0.1`(TCP)로 확인한다. 첫 실행 때 초기화용 임시 서버는 소켓만 열어서, 소켓으로 확인하면 준비 전에 통과하기 때문이다.
+- 접속 정보와 비밀번호는 `.env` → 환경 변수로만 들어온다. `application.properties`와 `compose.yaml`에는 적지 않는다.
+
+### 메모리 상한은 컨테이너별로 건다
+- app과 Gotenberg에 각각 `mem_limit`을 건다. 값은 `.env`에 있다([.env.example](.env.example)).
+- 왜: 크롬은 JVM 힙 밖에서 메모리를 써서 `-Xmx`로 막을 수 없다. 컨테이너를 나누고 상한을 걸면, 렌더링이 메모리를 넘겨도 Gotenberg 컨테이너만 종료되고(`restart`로 다시 뜬다) API 서버와 DB는 계속 응답한다.
+- app은 컨테이너 상한과 JVM 힙 상한을 따로 둔다. 힙 밖 메모리(스레드 스택, 클래스 정보)와 cwebp 프로세스가 쓸 몫이 필요하다.
+- 상한 값을 고른 이유:
+
+### CI: PR마다 빌드와 테스트
+- [ci.yml](.github/workflows/ci.yml)이 PR과 `main` push마다 `./gradlew build`를 돌린다. 테스트는 로컬과 똑같이 Testcontainers로 실제 MySQL, Redis, MinIO, Gotenberg를 띄운다.
+- job 이름은 `build`로 고정한다. `main` 보호 규칙의 필수 체크가 이 이름을 가리킨다.
+- 워크플로 권한은 읽기 전용(`contents: read`)이고, 같은 브랜치에 새 커밋이 오면 이전 실행을 취소한다. 실패하면 테스트 리포트를 내려받을 수 있게 올린다.
 
 ## AI 코딩 도구 활용
 - Claude Code가 Issue 단위로 구현해 브랜치를 올리고, 사람이 읽고 고친 뒤 PR을 연다([CLAUDE.md](CLAUDE.md) "Issue 구현 절차").
