@@ -1,2 +1,13 @@
 # 개인용 Claude Code 지침 (커밋하지 않음)
 CLAUDE.local.md
+
+# Gradle / 빌드 결과
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea
+*.iml
+out/
+.vscode/
