@@ -1,0 +1,94 @@
+# 앱과 앱이 기대는 서비스(MySQL, Redis, MinIO, Gotenberg)를 함께 띄운다.
+# 값은 .env에서 읽는다. 처음에는 `cp .env.example .env`.
+# 이미지 태그는 src/test/java/com/simplyslides/TestcontainersConfiguration.java와 같게 유지한다.
+name: simply-slides
+
+services:
+  # 바깥에서 접속할 수 있는 것은 app 하나다. 나머지는 ports가 없어 compose 내부 네트워크에서만 보인다.
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:?}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:?}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?}
+      SPRING_DATA_REDIS_HOST: redis
+      # JVM 힙 상한. 컨테이너 상한(APP_MEMORY_LIMIT)보다 작아야 한다(힙 밖 메모리와 cwebp 프로세스 몫).
+      JAVA_TOOL_OPTIONS: -Xmx${APP_HEAP_MAX:?}
+    mem_limit: ${APP_MEMORY_LIMIT:?}
+    # 부팅에 꼭 필요한 MySQL(Flyway, JPA)과 Redis가 준비된 뒤에 시작한다.
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?}
+      MYSQL_USER: ${MYSQL_USER:?}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 127.0.0.1(TCP)로 확인한다. 첫 실행 때 초기화용 임시 서버는 소켓만 열어서,
+      # localhost(소켓)로 확인하면 진짜 서버가 뜨기 전에 통과해 버린다.
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+
+  # 캐시와 요청 횟수 카운터만 둔다. 사라져도 되는 데이터라 volume이 없다.
+  redis:
+    image: redis:8.12
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # 로컬에서 S3 역할을 한다(운영은 Cloudflare R2). 공식 이미지가 내려가 Chainguard 이미지를 다이제스트로 고정했다(README).
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # HTML을 PDF로 만드는 헤드리스 크롬. 받은 주소를 그대로 열기 때문에 바깥에 노출하지 않는다(SSRF 방지).
+  # 크롬은 JVM 밖에서 메모리를 쓰므로 컨테이너를 나누고 상한을 건다. 넘으면 이 컨테이너만 죽고 다시 뜬다.
+  gotenberg:
+    image: gotenberg/gotenberg:9.11-chromium
+    restart: unless-stopped
+    mem_limit: ${GOTENBERG_MEMORY_LIMIT:?}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+# 재시작해도 남아야 하는 데이터(덱, 이미지 파일).
+volumes:
+  mysql-data:
+  minio-data:

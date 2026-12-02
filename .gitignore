@@ -1,6 +1,9 @@
 # 개인용 Claude Code 지침 (커밋하지 않음)
 CLAUDE.local.md
 
+# docker compose 환경 값(비밀번호 포함). 예시는 .env.example
+.env
+
 # Gradle / 빌드 결과
 .gradle
 build/
