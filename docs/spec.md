@@ -158,7 +158,20 @@ Simply Slides의 기능 규칙과 그렇게 정한 이유. 데이터 구조는 [
 - IP별 요청 횟수 제한(Redis 고정 구간 카운터): 덱 생성, 업로드 URL 발급, PDF 요청, 소재 검색. 넘으면 429와 `Retry-After`.
 - 덱당 상한: 슬라이드 수, 이미지 수. 업로드 크기 상한과 픽셀 수 사전 검사.
 - 상한 숫자는 [acceptance.md](acceptance.md)에 있다.
-- 한계: IP를 바꾸는 공격은 못 막는다. 앞단 보호(Cloudflare)와 로그인이 다음 단계다.
+- 한계: IP를 바꾸는 공격은 못 막는다. 앞단 Cloudflare가 1차로 거르고, 로그인이 다음 단계다.
+
+## 배포
+- 서버 한 대(Oracle Cloud Arm VM, 서울)에 docker compose로 앱·MySQL·Redis·Gotenberg·Nginx를 올린다. 파일은 Cloudflare R2에 둔다.
+  - 왜: 사용량 과금이 없는 고정 자원이라 트래픽이 몰리거나 공격을 받아도 비용이 늘지 않는다. 대신 요청마다 쓰는 자원에 상한을 걸어(어뷰징 방어, PDF·이미지 대기열) 서버가 버티게 한다.
+  - 왜 R2: 내려받기 트래픽 요금이 없다. API가 S3와 같아서 코드는 AWS SDK S3 클라이언트를 그대로 쓴다.
+- 요청 경로: 사용자 → Cloudflare(DNS·프록시) → Nginx(443) → 앱. 서버 방화벽은 443을 Cloudflare IP 대역에만 연다.
+  - 왜: 서버 주소가 알려져도 Cloudflare를 거치지 않은 요청은 닿지 않는다.
+- Nginx가 맡는 것: HTTPS(Cloudflare 원본 인증서), 요청 본문 크기 상한, 실제 클라이언트 IP 복원, `/actuator`는 health만 외부에 연다.
+  - 실제 IP: Cloudflare 대역에서 온 요청의 `CF-Connecting-IP`만 믿는다. 다른 곳에서 온 이 헤더는 위조일 수 있다. 앱의 IP별 요청 횟수 제한은 이 값을 쓴다.
+- 배포: main에 머지하면 GitHub Actions가 빌드·테스트 → arm64 이미지를 GHCR에 올림 → 서버가 받아 교체한다.
+- MySQL·Redis 포트는 서버 밖으로 열지 않는다. Gotenberg는 앱만 접근한다(PDF 절).
+- 백업: 매일 DB를 덤프해 R2에 올린다. 이미지·PDF는 처음부터 R2에 있다.
+  - 왜: 서버가 한 대라 계정 정지·디스크 장애가 나면 DB가 함께 사라진다. 백업과 compose 파일만 있으면 새 서버로 옮길 수 있게 한다.
 
 ## 화면
 - 레퍼런스(Canva, iA Presenter)에서 가져올 것과 덜어낼 것을 정리해 만들었다. 일단 만들어 보고 고친다.
