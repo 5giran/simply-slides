@@ -1,0 +1,74 @@
+# 운영 서버에서만 compose.yaml 위에 덮어쓰는 설정. 로컬 실행은 compose.yaml 하나로 한다.
+#   docker compose --env-file /opt/simply-slides/.env -f compose.yaml -f deploy/compose.prod.yaml up -d
+# 실제로는 deploy/server/deploy.sh가 이 명령을 부른다(IMAGE_TAG에 커밋 SHA를 넣는다).
+#
+# 메모리 배분(서버 3.8GB, 스왑 2GB): app 1g + MySQL 768m + Redis 128m + Gotenberg 1g + Nginx 64m ≈ 2.9GB.
+# 나머지 약 0.8GB는 OS, Docker, 백업 작업 몫이다. 근거는 README "메모리 상한".
+#
+# 바깥에 여는 포트는 nginx의 443 하나다. Docker가 연 포트는 ufw 같은 호스트 방화벽을 우회하므로,
+# 포트를 열지 않는 것이 1차 방어이고 Lightsail 방화벽(호스트 밖)이 2차 방어다.
+
+services:
+  app:
+    # 서버에서는 빌드하지 않고 CI가 GHCR에 올린 이미지를 받는다.
+    build: !reset null
+    # APP_IMAGE는 배포 스크립트를 로컬 레지스트리로 시험할 때만 바꾼다.
+    image: ${APP_IMAGE:-ghcr.io/5giran/simply-slides}:${IMAGE_TAG:?배포할 커밋 SHA}
+    # 로컬용 호스트 포트(8080)를 닫는다. 앱에는 nginx만 compose 내부 네트워크로 닿는다.
+    ports: !reset []
+    environment:
+      # application-prod.properties: actuator를 관리 포트(8081)로 분리, 프록시 헤더 해석, 접근 로그
+      SPRING_PROFILES_ACTIVE: prod
+      # X-Forwarded-For를 믿는 상대는 고정 IP를 준 nginx 하나뿐이다(아래 networks). 정규식이다.
+      SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES: 172\.30\.0\.10
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:8081/actuator/health"]
+
+  mysql:
+    # 덱 텍스트만 담는 작은 DB라 데이터 전체가 buffer pool 256M 안에 들어간다.
+    # 컨테이너 상한 768m = buffer pool 256M + MySQL 기본 사용량(빈 DB에서 약 450MiB, 대부분 performance_schema) + 연결 여유.
+    mem_limit: 768m
+    command:
+      - --innodb-buffer-pool-size=256M
+      # 앱 커넥션 풀(기본 10) + 백업·운영 접속 여유. 기본값 151은 연결마다 메모리를 쓸 수 있어 상한 안에서 위험하다.
+      - --max-connections=50
+
+  redis:
+    mem_limit: 128m
+    # maxmemory는 컨테이너 상한보다 작게 둔다(Redis 자체와 연결 버퍼 몫).
+    # allkeys-lru: 가득 차면 가장 오래 안 쓴 키부터 지운다. 요청 횟수 카운터는 그 IP가 요청할 때마다 쓰이므로
+    # 공격 중인 IP의 카운터는 지워지지 않고, 지워지는 것은 한동안 조용한 IP의 카운터와 오래된 캐시다.
+    # 저장(RDB/AOF)은 끈다. 사라져도 되는 데이터이고, 저장할 때 fork로 메모리가 순간 두 배가 될 수 있다.
+    command: ["redis-server", "--maxmemory", "100mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+
+  # 운영 파일 저장소는 Cloudflare R2다. MinIO는 profile에 넣어 운영에서는 띄우지 않는다.
+  minio:
+    profiles: ["local"]
+
+  nginx:
+    image: nginx:1.30-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "443:443"
+    # 설정 폴더를 통째로 연결하고 그 안의 nginx.conf로 시작한다.
+    # 파일 하나씩 연결하면 배포 때 git이 파일을 새로 만들면서 컨테이너가 옛 파일을 계속 보게 된다.
+    command: ["nginx", "-c", "/etc/nginx/simply-slides/nginx.conf", "-g", "daemon off;"]
+    volumes:
+      - ./deploy/nginx:/etc/nginx/simply-slides:ro
+      # Cloudflare 원본 인증서(origin.pem, origin.key). 서버에만 있고 저장소에는 없다.
+      - ${DEPLOY_ROOT:-/opt/simply-slides}/certs:/etc/nginx/certs:ro
+      # 배포된 커밋 SHA(/version). deploy.sh가 쓴다.
+      - ${DEPLOY_ROOT:-/opt/simply-slides}/state/public:/srv/release:ro
+    depends_on:
+      - app
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
+
+# nginx에 고정 IP를 주려고 서브넷을 정한다. 앱은 이 IP가 보낸 X-Forwarded-For만 믿는다.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
