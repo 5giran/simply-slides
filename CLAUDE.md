@@ -19,7 +19,7 @@
 - Flyway (`flyway-mysql` 포함), Spring Security
 - Redis(캐시, 요청 횟수 제한), S3 호환 스토리지(Cloudflare R2, 로컬·테스트는 MinIO), Gotenberg(PDF 렌더링 컨테이너)
 - 테스트: JUnit 5 + Testcontainers (MySQL, Redis, MinIO, Gotenberg)
-- 운영: Docker / docker compose, GitHub Actions(빌드·테스트·배포, 이미지는 GHCR), Oracle Cloud Arm VM 1대, Nginx(리버스 프록시·HTTPS), Cloudflare(DNS·프록시), Actuator
+- 운영: Docker / docker compose, GitHub Actions(빌드·테스트·배포, 이미지는 GHCR), AWS Lightsail 4GB(서울) 1대, Nginx(리버스 프록시·HTTPS), Cloudflare(DNS·프록시), Actuator
 - 프론트: 프레임워크 없이 HTML + CSS + JS(ES 모듈), 빌드 단계 없음, Spring 정적 리소스로 배포
 
 ## 항상 지킬 규칙
