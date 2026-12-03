@@ -95,6 +95,13 @@
 	cursor: pointer;
 }
 
+/* 휴대폰에서는 버튼이 작게 그려지므로, 누를 수 있는 범위만 바깥으로 넓힌다. */
+.slide .slide-add::after {
+	content: "";
+	position: absolute;
+	inset: -3cqi;
+}
+
 /* ── 앞표지 · 뒷표지 ── */
 .slide .cover__image {
 	position: absolute;

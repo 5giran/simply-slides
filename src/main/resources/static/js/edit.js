@@ -3,10 +3,12 @@
 // 편집 토큰은 주소의 # 뒤에서 읽어 메모리에만 두고, Authorization 헤더로만 보낸다.
 
 import { ApiError, editApi, errorMessage } from './api.js';
-import { replaceSlide } from './deck-ops.js';
+import { applyOrder, insertSlide, moveCells, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, rememberDeck, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
-import { getField, layoutName, setField } from './slide-content.js';
+import {
+	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, getField, layoutName, newContent, setField,
+} from './slide-content.js';
 import { slideTree } from './slide-render.js';
 import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, openDialog, toast } from './ui.js';
 
@@ -16,6 +18,8 @@ const state = {
 	deck: null, // GET /api/deck 응답: { title, slides: [{ id, position, layout, content }], ... }
 	etag: null, // 지금 덱 버전(ETag). 다음 수정 요청의 If-Match로 보낸다
 	index: 0, // 보고 있는 슬라이드의 순서
+	view: 'slide', // 'slide'(한 장 편집) | 'overview'(전체보기)
+	movingId: null, // 전체보기에서 옮기려고 고른 슬라이드의 ID. 없으면 null
 };
 
 let api = editApi(state.token);
@@ -183,6 +187,180 @@ function saveContent(slide, content) {
 	return changed;
 }
 
+// ── 새 장: 레이아웃 고르기 ──
+
+// "무엇을 강조할까요?" 강조 레이아웃 4개 + 구성원·목차. 사용자는 레이아웃만 고르고, 강조할 칸은 레이아웃이 정한다.
+async function openLayoutPicker() {
+	const choices = (group) => h('div', { class: 'layout-grid' }, LAYOUT_CHOICES.filter((choice) => choice.group === group).map(layoutChoice));
+	const answer = await openDialog({
+		title: '무엇을 강조할까요?',
+		sheet: true,
+		body: [
+			choices('emphasis'),
+			h('h2', { class: 'dialog__subtitle' }, ['강조 없이 구조를 보여 주는 장']),
+			choices('structure'),
+		],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	const choice = LAYOUT_CHOICES.find((candidate) => candidate.layout === answer);
+	if (!choice) {
+		return;
+	}
+	// 필수 칸 하나를 먼저 받는다. 빈 슬라이드는 서버가 거부한다(레이아웃 규칙).
+	const text = await inputDialog({ title: choice.name, label: choice.first, okLabel: '만들기', okIcon: 'plus' });
+	if (text !== null) {
+		await addSlide(choice.layout, newContent(choice.layout, text));
+	}
+}
+
+// 고르기 화면의 미리보기도 같은 그리기 모듈로 그린다. 사진이 필수인 레이아웃은 이미지 기능이 붙기 전까지 고를 수 없다.
+function layoutChoice(choice) {
+	return h('button', { type: 'button', class: 'layout-choice', disabled: choice.needsImage, onclick: (event) => closeDialog(event, choice.layout) }, [
+		h('span', { class: 'layout-choice__preview', 'aria-hidden': 'true' }, [slideTree({ layout: choice.layout, content: choice.sample })]),
+		h('span', { class: 'layout-choice__name' }, [choice.name]),
+		choice.needsImage && h('span', { class: 'button__note' }, ['준비 중']),
+	]);
+}
+
+/** 새 슬라이드를 보고 있는 장 바로 뒤에 넣고 그 장으로 간다. 뒷표지를 보고 있으면 뒷표지 앞에 넣는다. */
+async function addSlide(layout, content) {
+	const backCoverPosition = state.deck.slides.length - 1;
+	const position = Math.min(state.index + 1, backCoverPosition);
+	const added = await mutate((etag) => api.addSlide(etag, { layout, content, position }), (slide) => {
+		state.deck.slides = insertSlide(state.deck.slides, slide);
+		state.index = slide.position;
+		state.view = 'slide';
+	});
+	if (added) {
+		render();
+	}
+}
+
+// ── 구성원·목차에 하나 더하기(슬라이드 위의 + 버튼) ──
+
+async function addMember() {
+	const slideId = currentSlide().id;
+	// 서버는 7명째를 400(TEAM_MEMBER_LIMIT)으로 거부한다. 화면은 보내기 전에 다음 장에 이어 만들지 묻는다.
+	if ((currentSlide().content.members ?? []).length >= MAX_TEAM_MEMBERS) {
+		const next = await confirmDialog({
+			title: '다음 장에 이어 만들까요?',
+			message: `구성원은 한 장에 ${MAX_TEAM_MEMBERS}명까지예요. 바로 뒤에 구성원 페이지를 하나 더 만들어요.`,
+			okLabel: '이어 만들기',
+			okIcon: 'plus',
+		});
+		const name = next ? await inputDialog({ title: '다음 장의 첫 구성원', label: '이름', okLabel: '만들기', okIcon: 'plus' }) : null;
+		if (name !== null) {
+			await addSlide('TEAM', newContent('TEAM', name));
+		}
+		return;
+	}
+	const name = await inputDialog({ title: '구성원 추가', label: '이름', okLabel: '추가', okIcon: 'plus' });
+	const slide = state.deck.slides.find((candidate) => candidate.id === slideId);
+	if (name !== null && slide) {
+		saveContent(slide, addTeamMember(slide.content, name) ?? slide.content);
+		render();
+	}
+}
+
+async function addItem() {
+	const slideId = currentSlide().id;
+	const text = await inputDialog({ title: '목차 항목 추가', label: '항목', okLabel: '추가', okIcon: 'plus' });
+	const slide = state.deck.slides.find((candidate) => candidate.id === slideId);
+	if (text !== null && slide) {
+		saveContent(slide, addAgendaItem(slide.content, text));
+		render();
+	}
+}
+
+// ── 전체보기: 탭 = 이동, 길게 누르기 = 옮기기·삭제 ──
+
+function openOverview() {
+	state.view = state.view === 'overview' ? 'slide' : 'overview';
+	state.movingId = null;
+	render();
+	root.querySelector('.thumb.is-current')?.scrollIntoView({ block: 'center' });
+}
+
+function goToSlide(slideId) {
+	state.index = state.deck.slides.findIndex((slide) => slide.id === slideId);
+	state.view = 'slide';
+	render();
+	window.scrollTo(0, 0);
+}
+
+async function openSlideActions(slideId) {
+	const slide = state.deck.slides.find((candidate) => candidate.id === slideId);
+	if (slide.layout === 'FRONT_COVER' || slide.layout === 'BACK_COVER') {
+		toast('앞표지와 뒷표지는 옮기거나 지울 수 없어요.');
+		return;
+	}
+	const answer = await openDialog({
+		title: `${slide.position + 1}번째 장 · ${layoutName(slide.layout)}`,
+		sheet: true,
+		// 길게 누른 손가락을 떼는 순간 바깥을 누른 것으로 보고 닫히지 않게, 이 판은 버튼으로만 닫는다.
+		lightDismiss: false,
+		body: [
+			h('div', { class: 'dialog__list' }, [
+				button({ icon: 'move', label: '옮기기', class: 'button--wide', onclick: (event) => closeDialog(event, 'move') }),
+				button({ icon: 'trash', label: '삭제', kind: 'danger', class: 'button--wide', onclick: (event) => closeDialog(event, 'delete') }),
+			]),
+		],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	longPress.fired = false;
+	if (answer === 'move') {
+		// 옮길 슬라이드를 고른 상태가 된다. 전체보기가 들어갈 자리(빈 칸)를 보여 준다.
+		state.movingId = slideId;
+		render();
+	}
+	else if (answer === 'delete') {
+		await deleteSlide(slide);
+	}
+}
+
+async function deleteSlide(slide) {
+	const confirmed = await confirmDialog({
+		title: `${slide.position + 1}번째 장을 지울까요?`,
+		message: '지우면 되돌릴 수 없어요.',
+		okLabel: '삭제',
+		okIcon: 'trash',
+		danger: true,
+	});
+	if (!confirmed) {
+		return;
+	}
+	await mutate((etag) => api.deleteSlide(etag, slide.id), () => {
+		keepCurrentSlide(() => removeSlide(state.deck.slides, slide.id));
+	});
+	render();
+}
+
+function cancelMove() {
+	state.movingId = null;
+	render();
+}
+
+async function moveSlideTo(position) {
+	const slideId = state.movingId;
+	state.movingId = null;
+	const from = state.deck.slides.find((slide) => slide.id === slideId)?.position;
+	if (position !== from) {
+		// 서버 API는 "이 슬라이드를 N번째 자리로" 하나다. 응답은 덱 전체의 새 순서다.
+		await mutate((etag) => api.moveSlide(etag, slideId, position), (order) => {
+			keepCurrentSlide(() => applyOrder(state.deck.slides, order));
+		});
+	}
+	render();
+}
+
+// 슬라이드 목록을 바꾼 뒤에도 보고 있던 장을 계속 보게 한다. 그 장이 지워졌으면 같은 자리의 장을 본다.
+function keepCurrentSlide(change) {
+	const currentId = currentSlide().id;
+	state.deck.slides = change();
+	const index = state.deck.slides.findIndex((slide) => slide.id === currentId);
+	state.index = index === -1 ? Math.min(state.index, state.deck.slides.length - 1) : index;
+}
+
 // ── 덱 제목, 내보내기 ──
 
 async function renameDeck() {
@@ -255,7 +433,7 @@ async function rotateEditLink() {
 
 // ── 그리기 ──
 
-function view({ status, deck, index }) {
+function view({ status, deck, index, view: screen, movingId }) {
 	if (status === 'loading') {
 		return notice('불러오는 중이에요.');
 	}
@@ -277,17 +455,55 @@ function view({ status, deck, index }) {
 			button({ icon: 'edit', label: deck.title, class: 'topbar__title', title: '덱 제목 고치기', onclick: renameDeck }),
 			button({ icon: 'export', label: '내보내기', onclick: openExport }),
 		]),
-		h('main', { class: 'stage' }, [
-			h('div', { class: 'stage__slide' }, [slideTree(slide, { editable: true })]),
-			h('p', { class: 'stage__caption' }, [`${index + 1} / ${deck.slides.length} · ${layoutName(slide.layout)}`]),
-		]),
+		screen === 'overview'
+			? overview(deck, index, movingId)
+			: h('main', { class: 'stage' }, [
+				h('div', { class: 'stage__slide' }, [slideTree(slide, { editable: true })]),
+				h('p', { class: 'stage__caption' }, [`${index + 1} / ${deck.slides.length} · ${layoutName(slide.layout)}`]),
+			]),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
 		h('nav', { class: 'bottombar' }, [
-			button({ icon: 'grid', label: '전체보기', disabled: true }),
-			button({ icon: 'plus', label: '새 장', disabled: true }),
+			button({ icon: 'grid', label: '전체보기', 'aria-pressed': String(screen === 'overview'), onclick: openOverview }),
+			button({ icon: 'plus', label: '새 장', onclick: openLayoutPicker }),
 			button({ icon: 'image', label: '이미지', note: '준비 중', disabled: true }),
 			button({ icon: 'play', label: '재생', disabled: true }),
 		]),
+	]);
+}
+
+// 전체보기: 2열 격자. 썸네일도 같은 그리기 모듈로 그린다.
+// 옮기는 중(movingId가 있음)에는 옮길 슬라이드를 뺀 줄 사이사이에 들어갈 자리(빈 칸)를 보여 준다.
+function overview(deck, index, movingId) {
+	const moving = movingId !== null;
+	const cells = moving ? moveCells(deck.slides, movingId) : deck.slides.map((slide) => ({ slide }));
+	return h('main', { class: 'overview' }, [
+		h('p', { class: 'overview__hint' }, [
+			moving ? '들어갈 자리를 눌러 주세요.' : '누르면 그 장으로 가요. 길게 누르면 옮기거나 지울 수 있어요.',
+			moving && button({ icon: 'close', label: '옮기기 취소', onclick: cancelMove }),
+		]),
+		h('ol', { class: 'overview__grid' }, cells.map((cell) => h('li', {}, [
+			cell.slot ? slotCell(cell) : thumbnail(cell.slide, cell.slide.id === deck.slides[index].id, moving),
+		]))),
+	]);
+}
+
+function thumbnail(slide, current, moving) {
+	return h('button', {
+		type: 'button',
+		class: current ? 'thumb is-current' : 'thumb',
+		'data-slide-id': String(slide.id),
+		'aria-current': current ? 'true' : null,
+		'aria-label': `${slide.position + 1}번째 장, ${layoutName(slide.layout)}`,
+		disabled: moving, // 옮기는 중에는 빈 칸만 누를 수 있다
+	}, [
+		h('span', { class: 'thumb__slide', 'aria-hidden': 'true' }, [slideTree(slide)]),
+		!moving && h('span', { class: 'thumb__number', 'aria-hidden': 'true' }, [String(slide.position + 1)]),
+	]);
+}
+
+function slotCell(cell) {
+	return h('button', { type: 'button', class: 'thumb thumb--slot', 'data-slot': String(cell.position) }, [
+		cell.current ? '원래 자리' : '여기로',
 	]);
 }
 
@@ -306,11 +522,83 @@ function forgetAndGoHome() {
 
 // ── 시작 ──
 
-// 슬라이드 위의 칸을 누르면 그 칸을 고친다. 화면을 다시 그려도 유지되도록 바깥(root)에서 한 번만 듣는다.
+// 화면을 다시 그려도 유지되도록, 슬라이드와 썸네일을 누르는 동작은 바깥(root)에서 한 번만 듣는다.
 root.addEventListener('click', (event) => {
+	// 슬라이드 위의 글자 칸 → 그 자리에서 고친다
 	const slot = event.target.closest('.stage__slide [data-field]');
 	if (slot && !slot.querySelector('.slot-input')) {
 		startEditing(slot);
+		return;
+	}
+	// 슬라이드 위의 + 버튼
+	const action = event.target.closest('.stage__slide [data-action]')?.dataset.action;
+	if (action === 'add-member') {
+		addMember();
+		return;
+	}
+	if (action === 'add-item') {
+		addItem();
+		return;
+	}
+	// 전체보기의 빈 칸 → 고른 슬라이드를 그 자리로
+	const target = event.target.closest('.thumb[data-slot]');
+	if (target) {
+		moveSlideTo(Number(target.dataset.slot));
+		return;
+	}
+	// 전체보기의 썸네일 → 그 장으로 간다. 방금 길게 눌러 메뉴를 연 손가락이 떼어진 것이면 무시한다.
+	const thumb = event.target.closest('.thumb[data-slide-id]');
+	if (thumb && !longPress.fired) {
+		goToSlide(Number(thumb.dataset.slideId));
+	}
+});
+
+// 길게 누르기: 누른 채 0.5초가 지나면 메뉴를 연다. 그 전에 손가락이 움직이거나(스크롤) 떼어지면 취소한다.
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_PX = 10;
+const longPress = { timer: null, x: 0, y: 0, fired: false };
+
+function cancelLongPress() {
+	clearTimeout(longPress.timer);
+	longPress.timer = null;
+}
+
+root.addEventListener('pointerdown', (event) => {
+	cancelLongPress();
+	longPress.fired = false;
+	const thumb = event.target.closest('.thumb[data-slide-id]');
+	if (!thumb || thumb.disabled) {
+		return;
+	}
+	longPress.x = event.clientX;
+	longPress.y = event.clientY;
+	longPress.timer = setTimeout(() => {
+		longPress.fired = true;
+		openSlideActions(Number(thumb.dataset.slideId));
+	}, LONG_PRESS_MS);
+});
+
+root.addEventListener('pointermove', (event) => {
+	if (longPress.timer && Math.hypot(event.clientX - longPress.x, event.clientY - longPress.y) > LONG_PRESS_MOVE_PX) {
+		cancelLongPress();
+	}
+});
+
+root.addEventListener('pointerup', cancelLongPress);
+root.addEventListener('pointercancel', cancelLongPress);
+
+// 길게 누르면 브라우저가 띄우는 메뉴를 막는다. 마우스에서는 오른쪽 버튼이 길게 누르기를 대신한다.
+root.addEventListener('contextmenu', (event) => {
+	const thumb = event.target.closest('.thumb[data-slide-id]');
+	if (!thumb || thumb.disabled) {
+		return;
+	}
+	event.preventDefault();
+	cancelLongPress();
+	// 길게 누르기 타이머가 먼저 메뉴를 열었으면(터치 기기는 둘 다 일어난다) 또 열지 않는다.
+	if (!document.querySelector('dialog[open]')) {
+		longPress.fired = true;
+		openSlideActions(Number(thumb.dataset.slideId));
 	}
 });
 

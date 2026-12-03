@@ -85,12 +85,13 @@ let dialogCount = 0;
  * @param title 제목
  * @param body 본문(트리 배열)
  * @param actions [{ label, value, icon, kind, autofocus }] 아래에 놓일 버튼
- * @param sheet true면 화면 아래에서 올라오는 판. 바깥을 누르면 닫힌다
+ * @param sheet true면 화면 아래에서 올라오는 판
+ * @param lightDismiss 바깥을 눌러 닫을 수 있는가. 기본은 판(sheet)일 때만 true
  * @param onSubmit (value, dialog) => false를 돌려주면 닫지 않는다(입력 검사)
  */
-export function openDialog({ title, body = [], actions = [], sheet = false, onSubmit }) {
+export function openDialog({ title, body = [], actions = [], sheet = false, lightDismiss = sheet, onSubmit }) {
 	const titleId = `dialog-title-${++dialogCount}`;
-	const dialog = toDom(h('dialog', { class: sheet ? 'dialog dialog--sheet' : 'dialog', 'aria-labelledby': titleId, closedby: sheet ? 'any' : null }, [
+	const dialog = toDom(h('dialog', { class: sheet ? 'dialog dialog--sheet' : 'dialog', 'aria-labelledby': titleId, closedby: lightDismiss ? 'any' : null }, [
 		h('form', { method: 'dialog', class: 'dialog__form' }, [
 			h('h1', { class: 'dialog__title', id: titleId }, [title]),
 			...body,
@@ -110,7 +111,7 @@ export function openDialog({ title, body = [], actions = [], sheet = false, onSu
 			dialog.remove();
 			resolve(value);
 		});
-		if (sheet) {
+		if (lightDismiss) {
 			closeOnOutsidePress(dialog);
 		}
 		document.body.append(dialog);
