@@ -503,3 +503,118 @@ p {
 	color: var(--accent);
 	font-weight: 600;
 }
+
+/* ── 재생 · 공유 보기: 화면 전체를 덮는다 ── */
+.player {
+	--player-bar: calc(var(--bottombar-height) + var(--space-2) + env(safe-area-inset-bottom));
+	/* 슬라이드 폭: 세로 화면에서는 폭에 꽉 차서 가운데에 놓이고, 가로로 넓으면 남는 높이에 맞춘다. */
+	--player-slide-width: min(100vw, (100dvh - var(--player-bar)) * 16 / 9);
+
+	position: fixed;
+	inset: 0;
+	z-index: 2;
+	background: var(--bg);
+}
+
+.player__frame {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+/* 한 장씩: 어디를 눌러도 다음 장. 좌우로 미는 손가락을 브라우저가 스크롤로 가져가지 않게 한다(두 손가락 확대는 남긴다). */
+.player__stage {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	min-height: 0;
+	cursor: pointer;
+	touch-action: pinch-zoom;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.player__slide,
+.player__page {
+	width: var(--player-slide-width);
+}
+
+/* 스크롤 보기: 모든 장을 세로로 */
+.player__scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.player__list {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-1);
+	margin: 0;
+	padding: var(--space-1) 0;
+	list-style: none;
+}
+
+/* 화면 밖의 장은 가까워질 때 그린다. 그리기 전에도 자리(슬라이드 높이)를 먼저 잡아 스크롤이 밀리지 않게 한다. */
+.player__page--deferred {
+	content-visibility: auto;
+	contain-intrinsic-size: auto none auto calc(var(--player-slide-width) * 9 / 16);
+}
+
+.player__bar {
+	display: grid;
+	grid-auto-columns: 1fr;
+	grid-auto-flow: column;
+	gap: var(--space-1);
+	padding: var(--space-1);
+	padding-bottom: calc(var(--space-1) + env(safe-area-inset-bottom));
+	border-top: 1px solid var(--line);
+}
+
+.player__bar .button {
+	flex-direction: column;
+	gap: 0;
+	min-height: var(--bottombar-height);
+	padding: var(--space-1) 0;
+	font-size: 14px;
+}
+
+.player__count {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-dim);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* 가로로 돌린 휴대폰: 버튼 줄을 오른쪽에 세로로 두어 슬라이드가 화면 높이를 다 쓴다. */
+@media (orientation: landscape) and (max-height: 540px) {
+	.player {
+		--player-side: calc(96px + env(safe-area-inset-right));
+		--player-slide-width: min(100vw - var(--player-side), 100dvh * 16 / 9);
+	}
+
+	.player__frame {
+		flex-direction: row;
+	}
+
+	.player__bar {
+		grid-auto-flow: row;
+		grid-auto-rows: 1fr;
+		width: var(--player-side);
+		padding: var(--space-1);
+		padding-right: calc(var(--space-1) + env(safe-area-inset-right));
+		border-top: 0;
+		border-left: 1px solid var(--line);
+	}
+
+	.player__bar .button {
+		min-height: 48px;
+	}
+}

@@ -16,6 +16,8 @@ public class WebConfig implements WebMvcConfigurer {
 	public void addViewControllers(ViewControllerRegistry registry) {
 		// 편집 토큰은 주소의 # 뒤에 있어서 서버로 오지 않는다. 서버가 보는 경로는 언제나 /e 다.
 		registry.addViewController("/e").setViewName("forward:/edit.html");
+		// 공유 토큰은 읽기만 허용하므로 경로에 둔다. 토큰이 맞는지는 화면이 부르는 GET /api/p/{shareToken}이 판단한다.
+		registry.addViewController("/p/{shareToken}").setViewName("forward:/share.html");
 	}
 
 }

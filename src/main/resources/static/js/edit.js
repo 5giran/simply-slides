@@ -9,6 +9,7 @@ import { h, mount, toDom } from './dom.js';
 import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, getField, layoutName, newContent, setField,
 } from './slide-content.js';
+import { openPlayer } from './player.js';
 import { slideTree } from './slide-render.js';
 import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, openDialog, toast } from './ui.js';
 
@@ -361,6 +362,25 @@ function keepCurrentSlide(change) {
 	state.index = index === -1 ? Math.min(state.index, state.deck.slides.length - 1) : index;
 }
 
+// ── 재생: 보고 있는 장부터. 종료하면 재생에서 보던 장으로 돌아온다 ──
+
+function play() {
+	// 재생 화면이 화면 전체를 덮는 동안 편집 화면은 숨긴다(뒤에서 스크롤되거나 Tab으로 닿지 않게).
+	root.hidden = true;
+	openPlayer({
+		slides: state.deck.slides,
+		index: state.index,
+		fullscreen: true,
+		onExit: (index) => {
+			state.index = index;
+			state.view = 'slide';
+			state.movingId = null;
+			root.hidden = false;
+			render();
+		},
+	});
+}
+
 // ── 덱 제목, 내보내기 ──
 
 async function renameDeck() {
@@ -466,7 +486,7 @@ function view({ status, deck, index, view: screen, movingId }) {
 			button({ icon: 'grid', label: '전체보기', 'aria-pressed': String(screen === 'overview'), onclick: openOverview }),
 			button({ icon: 'plus', label: '새 장', onclick: openLayoutPicker }),
 			button({ icon: 'image', label: '이미지', note: '준비 중', disabled: true }),
-			button({ icon: 'play', label: '재생', disabled: true }),
+			button({ icon: 'play', label: '재생', onclick: play }),
 		]),
 	]);
 }
