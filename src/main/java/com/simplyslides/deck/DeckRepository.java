@@ -13,6 +13,17 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	Optional<Deck> findByEditTokenHash(String editTokenHash);
 
 	/**
+	 * 공유 조회의 시작. 덱 한 건과 덱 이미지의 마지막 상태 변경 시각(가벼운 집계)을 쿼리 한 번으로 읽는다.
+	 * uk_deck_share_token_hash로 덱을 찾고, 집계는 idx_deck_image_deck_status로 이 덱의 이미지 행만 본다.
+	 */
+	@Query("""
+			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.version,
+				(select max(i.statusChangedAt) from DeckImage i where i.deckId = d.id))
+			from Deck d where d.shareTokenHash = :shareTokenHash
+			""")
+	Optional<SharedDeckHead> findSharedHead(String shareTokenHash);
+
+	/**
 	 * 버전이 기대한 값일 때만 1 올린다. 바뀐 행 수(1 또는 0)를 돌려준다.
 	 * 이 UPDATE는 덱 행에 잠금을 걸고 트랜잭션이 끝날 때까지 쥔다. 같은 덱을 바꾸려는 다른 요청은 여기서 기다렸다가,
 	 * 앞 요청이 커밋되면 버전이 이미 달라져 0을 받는다.

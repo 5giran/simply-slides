@@ -128,6 +128,31 @@ public class DeckApi {
 		return jdbcTemplate.queryForObject("SELECT MAX(id) FROM deck_image WHERE deck_id = ?", Long.class, deckId);
 	}
 
+	/**
+	 * 성능 측정 계획 4번의 덱: 슬라이드 slideCount장(표지 포함). 구성원 페이지 1장(6명, 사진 포함),
+	 * 나머지의 절반은 사진 꽉(슬라이드마다 다른 사진), 절반은 한 문장.
+	 */
+	public TestDeck createDeckWithImages(int slideCount) throws Exception {
+		TestDeck deck = createDeck();
+		StringBuilder members = new StringBuilder();
+		for (int i = 1; i <= 6; i++) {
+			members.append(i == 1 ? "" : ", ")
+				.append("{\"name\": \"구성원 %d\", \"image\": {\"imageId\": %d}}".formatted(i,
+						insertReadyImage(deck.id(), 800, 800)));
+		}
+		addSlide(deck, "TEAM", "{\"members\": [" + members + "]}");
+		for (int i = 0; i < slideCount - 3; i++) {
+			if (i % 2 == 0) {
+				addSlide(deck, "FULL_PHOTO",
+						"{\"image\": {\"imageId\": %d}}".formatted(insertReadyImage(deck.id(), 1920, 1080)));
+			}
+			else {
+				addStatement(deck, "문장 " + i);
+			}
+		}
+		return deck;
+	}
+
 	public void insertPdfExport(long deckId, long deckVersion) {
 		jdbcTemplate.update("""
 				INSERT INTO pdf_export (deck_id, deck_version, status, created_at, updated_at)
