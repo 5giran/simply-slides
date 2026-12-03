@@ -1,0 +1,38 @@
+package com.simplyslides.deck;
+
+import java.time.Instant;
+import java.util.Optional;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+
+public interface DeckRepository extends JpaRepository<Deck, Long> {
+
+	// 편집 요청의 시작. uk_deck_edit_token_hash 인덱스로 한 건을 찾는다.
+	Optional<Deck> findByEditTokenHash(String editTokenHash);
+
+	/**
+	 * 버전이 기대한 값일 때만 1 올린다. 바뀐 행 수(1 또는 0)를 돌려준다.
+	 * 이 UPDATE는 덱 행에 잠금을 걸고 트랜잭션이 끝날 때까지 쥔다. 같은 덱을 바꾸려는 다른 요청은 여기서 기다렸다가,
+	 * 앞 요청이 커밋되면 버전이 이미 달라져 0을 받는다.
+	 */
+	@Modifying
+	@Query("update Deck d set d.version = d.version + 1, d.updatedAt = :now where d.id = :id and d.version = :expectedVersion")
+	int increaseVersion(long id, long expectedVersion, Instant now);
+
+	@Modifying
+	@Query("update Deck d set d.title = :title where d.id = :id")
+	int updateTitle(long id, String title);
+
+	// 저장된 해시를 바꾸면 예전 편집 토큰은 더 이상 어떤 덱도 찾지 못한다.
+	@Modifying
+	@Query("update Deck d set d.editTokenHash = :editTokenHash where d.id = :id")
+	int updateEditTokenHash(long id, String editTokenHash);
+
+	// 슬라이드, 덱 이미지, PDF 작업은 FK의 ON DELETE CASCADE로 DB가 함께 지운다.
+	@Modifying
+	@Query("delete from Deck d where d.id = :id and d.version = :expectedVersion")
+	int deleteByIdAndVersion(long id, long expectedVersion);
+
+}
