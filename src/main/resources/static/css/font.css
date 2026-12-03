@@ -1,0 +1,14 @@
+/* 글꼴은 Pretendard 하나다(앱과 슬라이드 공통). 파일은 우리 서버가 준다.
+   외부 글꼴 서버를 쓰지 않으므로 외부 리소스를 막는 CSP와 맞고, PDF를 만드는 크롬도 같은 파일을 읽는다.
+   가변 글꼴 한 파일에 모든 굵기가 들어 있다. */
+@font-face {
+	font-family: "Pretendard";
+	font-style: normal;
+	font-weight: 45 920;
+	font-display: swap;
+	src: url("/fonts/PretendardVariable.woff2") format("woff2-variations");
+}
+
+:root {
+	--font: "Pretendard", -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}

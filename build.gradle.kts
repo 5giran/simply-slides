@@ -50,3 +50,18 @@ tasks.withType<Test> {
 	// ErrorCodeTests가 이 문서의 에러 코드 표를 읽는다. 문서만 바뀌어도 테스트를 다시 돌린다.
 	inputs.file("docs/api.md")
 }
+
+// 프론트의 순수 함수(슬라이드 그리기 모듈 등)를 Node 내장 테스트 러너로 돌린다. 의존성도 빌드 단계도 없다.
+// check에 걸어서 ./gradlew build 한 번으로 서버와 프론트 테스트가 모두 돈다. Node 20 이상이 PATH에 있어야 한다.
+val frontTest by tasks.registering(Exec::class) {
+	group = "verification"
+	description = "프론트 순수 함수 테스트 (node --test)"
+	val tests = fileTree("src/test/js") { include("**/*.test.js") }
+	inputs.files(tests)
+	inputs.dir("src/main/resources/static/js")
+	commandLine(listOf("node", "--test") + tests.files.map { it.path }.sorted())
+}
+
+tasks.named("check") {
+	dependsOn(frontTest)
+}
