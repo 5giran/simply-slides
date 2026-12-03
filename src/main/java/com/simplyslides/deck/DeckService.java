@@ -47,9 +47,9 @@ public class DeckService {
 			.save(new Deck(title, Tokens.sha256Hex(editToken), Tokens.sha256Hex(shareToken), Instant.now()));
 
 		Slide frontCover = slideRepository.save(new Slide(deck.getId(), 0, Layout.FRONT_COVER,
-				SlideContents.toJson(new SlideContent.FrontCover(coverTitle, null))));
+				SlideContents.toJson(new SlideContent.FrontCover(coverTitle, null, null))));
 		Slide backCover = slideRepository.save(new Slide(deck.getId(), 1, Layout.BACK_COVER,
-				SlideContents.toJson(new SlideContent.BackCover(DEFAULT_CLOSING_MESSAGE, null))));
+				SlideContents.toJson(new SlideContent.BackCover(DEFAULT_CLOSING_MESSAGE, null, null))));
 
 		DeckView view = new DeckView(deck.getTitle(), deck.getVersion(), deck.getCreatedAt(), deck.getUpdatedAt(),
 				List.of(SlideView.of(frontCover), SlideView.of(backCover)), List.of());

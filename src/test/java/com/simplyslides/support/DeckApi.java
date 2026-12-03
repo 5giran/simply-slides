@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpHeaders;
@@ -63,6 +64,41 @@ public class DeckApi {
 			.andReturn()
 			.getResponse()
 			.getHeader(HttpHeaders.ETAG);
+	}
+
+	/** 슬라이드를 뒷표지 앞에 하나 더한다. 지금 덱 버전을 읽어 If-Match로 보낸다. 슬라이드 ID를 돌려준다. */
+	public long addSlide(TestDeck deck, String layout, String contentJson) throws Exception {
+		String body = mockMvc
+			.perform(post("/api/deck/slides").header(HttpHeaders.AUTHORIZATION, deck.bearer())
+				.header(HttpHeaders.IF_MATCH, "\"" + version(deck) + "\"")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"layout\": \"%s\", \"content\": %s}".formatted(layout, contentJson)))
+			.andExpect(status().isCreated())
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		return ((Number) JsonPath.read(body, "$.id")).longValue();
+	}
+
+	/** "한 문장" 슬라이드를 하나 더한다. */
+	public long addStatement(TestDeck deck, String text) throws Exception {
+		return addSlide(deck, "STATEMENT", "{\"text\": \"%s\"}".formatted(text));
+	}
+
+	/** 덱의 슬라이드 ID를 순서(position)대로. */
+	public List<Long> slideIdsInOrder(TestDeck deck) {
+		return jdbcTemplate.queryForList("SELECT id FROM slide WHERE deck_id = ? ORDER BY position, id", Long.class,
+				deck.id());
+	}
+
+	/** 덱의 순서 값을 작은 것부터. 빈틈과 중복이 없으면 0, 1, 2, ... 이다. */
+	public List<Integer> positions(TestDeck deck) {
+		return jdbcTemplate.queryForList("SELECT position FROM slide WHERE deck_id = ? ORDER BY position",
+				Integer.class, deck.id());
+	}
+
+	public String ifMatch(TestDeck deck) {
+		return "\"" + version(deck) + "\"";
 	}
 
 	public long version(TestDeck deck) {

@@ -24,7 +24,7 @@ public class Slide {
 	// 덱 엔티티를 연결하지 않고 ID만 둔다. 슬라이드는 항상 "이 덱의 슬라이드"로 조회한다.
 	private Long deckId;
 
-	// 0부터 빈틈없이 이어진다. 0은 앞표지, 마지막은 뒷표지.
+	// 0부터 빈틈없이 이어진다. 0은 앞표지, 마지막은 뒷표지. 순서는 SlideRepository의 UPDATE 문으로만 바꾼다.
 	private int position;
 
 	@Enumerated(EnumType.STRING)
@@ -41,6 +41,12 @@ public class Slide {
 	public Slide(Long deckId, int position, Layout layout, String content) {
 		this.deckId = deckId;
 		this.position = position;
+		this.layout = layout;
+		this.content = content;
+	}
+
+	/** 레이아웃과 내용을 통째로 바꾼다. 트랜잭션이 끝날 때 JPA가 바뀐 것을 알아채고 UPDATE를 보낸다. */
+	public void replace(Layout layout, String content) {
 		this.layout = layout;
 		this.content = content;
 	}
