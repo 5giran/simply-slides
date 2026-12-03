@@ -74,7 +74,8 @@
 }
 
 /* 편집 모드에서만 보이는 것: 빈 선택 칸의 자리 안내, 추가 버튼 */
-.slide .is-empty {
+/* p를 붙여 칸마다 정한 글자색보다 우선하게 한다. */
+.slide p.is-empty {
 	color: var(--slide-ghost);
 	font-weight: 500;
 }

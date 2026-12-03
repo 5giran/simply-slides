@@ -122,6 +122,7 @@ function textSlot(field, value, options) {
 	if (editable) {
 		attrs['data-field'] = field;
 		attrs['data-multiline'] = multiline;
+		attrs.tabindex = '0'; // 키보드로도 칸에 갈 수 있게
 	}
 	if (empty) {
 		return h('p', attrs, [placeholder]);
