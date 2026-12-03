@@ -82,6 +82,8 @@ services:
     image: gotenberg/gotenberg:9.11-chromium
     restart: unless-stopped
     mem_limit: ${GOTENBERG_MEMORY_LIMIT:?}
+    # 메모리+스왑 상한을 같은 값으로 둔다(= 스왑 금지). mem_limit만 있으면 RAM만 묶여서, 넘친 몫이 스왑으로 간다.
+    memswap_limit: ${GOTENBERG_MEMORY_LIMIT:?}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://localhost:3000/health"]
       interval: 5s
