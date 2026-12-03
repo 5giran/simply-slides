@@ -47,4 +47,6 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	// ErrorCodeTests가 이 문서의 에러 코드 표를 읽는다. 문서만 바뀌어도 테스트를 다시 돌린다.
+	inputs.file("docs/api.md")
 }

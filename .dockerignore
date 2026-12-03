@@ -1,0 +1,7 @@
+# 이미지 빌드에 필요한 것만 보낸다(허용 목록). 그 밖의 파일(.git, .env, build/ 등)은 빌드 컨텍스트에 들어가지 않는다.
+*
+!gradlew
+!gradle/
+!settings.gradle.kts
+!build.gradle.kts
+!src/main/
