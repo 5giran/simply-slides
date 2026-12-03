@@ -27,6 +27,66 @@ docker compose down             # 데이터(volume)는 남는다. 지우려면 d
 
 `.env`의 MySQL 비밀번호는 volume을 처음 만들 때만 적용된다. 나중에 바꾸려면 `docker compose down -v`로 volume을 지우고 다시 띄운다.
 
+## 운영 서버
+
+```
+사용자 → Cloudflare(DNS·프록시·HTTPS) → Lightsail 방화벽(443은 Cloudflare 대역만) → Nginx(443) → 앱(8080)
+                                                                              └ /actuator/health만 → 앱 관리 포트(8081)
+GitHub Actions: build → image(GHCR, amd64·arm64) → deployed(/version 확인)
+서버: 1분마다 GHCR의 main 이미지를 확인해 바뀌었으면 교체 · 매일 04:00 MySQL 덤프 → R2 백업 버킷
+```
+
+| 파일 | 하는 일 |
+|---|---|
+| [deploy/compose.prod.yaml](deploy/compose.prod.yaml) | `compose.yaml` 위에 덮어쓰는 운영 설정. GHCR 이미지, 바깥 포트는 nginx 443 하나, 컨테이너별 메모리 상한 |
+| [deploy/nginx/](deploy/nginx) | TLS, Cloudflare 실제 IP 복원, 경로 규칙, 본문 상한. Cloudflare 대역은 `update-cloudflare-ips.sh`로 다시 받는다 |
+| [deploy/server/setup.sh](deploy/server/setup.sh) | 새 서버를 한 번 준비한다(여러 번 실행해도 같다) |
+| [deploy/server/deploy.sh](deploy/server/deploy.sh) | 새 이미지로 교체, 헬스체크 실패 시 직전 커밋으로 되돌림 |
+| [deploy/backup/](deploy/backup) | `backup.sh`(덤프 → R2), `restore.sh`(R2 → MySQL) |
+
+### 서버 준비 (처음 한 번)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/5giran/simply-slides/main/deploy/server/setup.sh -o setup.sh
+less setup.sh && sudo bash setup.sh
+# 출력되는 "남은 일"을 한다: /opt/simply-slides/.env와 backup.env 채우기(권한 600), certs/에 Cloudflare 원본 인증서
+sudo -u deploy /opt/simply-slides/repo/deploy/server/deploy.sh   # 첫 배포. 이후는 타이머가 한다
+```
+
+### 배포와 되돌리기
+
+```bash
+journalctl -u simply-slides-deploy -n 50                        # 배포 기록
+sudo -u deploy /opt/simply-slides/repo/deploy/server/deploy.sh <SHA>   # 그 커밋으로 되돌리고 자동 배포를 멈춤
+sudo -u deploy rm /opt/simply-slides/state/hold                 # 자동 배포 다시 켜기
+sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 건너뛴 커밋을 다시 시도
+```
+
+### Lightsail 방화벽
+- 443(TCP): Cloudflare 대역에만 연다. IPv4와 IPv6 규칙이 따로 있어서 둘 다 넣는다. 대역 목록은 [cloudflare-ips.conf](deploy/nginx/cloudflare-ips.conf)와 같다.
+- 22(TCP): 관리자 IP와 Lightsail 브라우저 SSH에만 연다. 배포는 서버가 받아 가므로 GitHub Actions가 들어올 길이 필요 없다.
+- 그 밖의 포트는 열지 않는다. compose도 nginx 443 말고는 호스트에 포트를 열지 않는다(Docker가 연 포트는 ufw를 우회하므로 포트를 열지 않는 것이 1차 방어, 호스트 밖 방화벽이 2차 방어).
+
+### 백업과 복구
+- 매일 04:00(KST) `backup.sh`가 `mysqldump --single-transaction`을 gzip으로 압축해 R2 백업 전용 버킷 `mysql/simply_slides-{UTC 시각}.sql.gz`에 올린다. 30일이 지난 파일은 버킷의 수명 주기 규칙이 지운다.
+- 이미지·PDF는 처음부터 R2에 있어서 DB만 백업한다.
+
+복구 순서(새 서버 기준)
+
+1. 위 "서버 준비"에서 첫 배포 전까지 한다(`.env`, `backup.env`, 인증서).
+2. `sudo -u deploy /opt/simply-slides/repo/deploy/backup/restore.sh latest` — R2에서 가장 최근 백업을 받아 MySQL을 띄우고 되살린다. 날짜를 고르려면 파일 이름을 준다.
+3. `sudo -u deploy /opt/simply-slides/repo/deploy/server/deploy.sh` — 앱을 띄운다. 이미 배포된 서버에서 복구했다면 `restore.sh`가 같은 이미지로 앱을 다시 띄운다.
+4. Cloudflare DNS의 A 레코드를 새 서버 IP로 바꾸고, 기존 덱을 편집 링크와 공유 링크로 열어 본다.
+
+복구 연습 기록
+
+| 날짜 | 어디서 | 데이터 | 걸린 시간 |
+|---|---|---|---|
+| 2026-12-03 | 로컬(맥, Docker Desktop). R2 대신 MinIO, 빈 volume에서 시작 | 임시 테이블 20만 행, 덤프 105MB(압축 6.5MB) | 내려받기 + MySQL 초기화 + 가져오기 9초. 체크섬 일치, 이모지 그대로 |
+| (예정) | 실서버(Lightsail), R2 | 운영 데이터 | (채울 자리) |
+
+- 도메인 테이블이 아직 없어서 임시 테이블로 쟀다. 반복 문자열이라 압축률이 실제보다 높다. 걸린 시간은 덤프 크기(105MB)에 더 좌우된다.
+
 ## 확인한 버전 (2026-12-01)
 
 고정 스택 전체가 Java 25 + Spring Boot 4.x에서 함께 빌드되고 동작하는지 첫날 확인했다([#2](https://github.com/5giran/simply-slides/issues/2)).
@@ -78,6 +138,22 @@ docker compose down             # 데이터(volume)는 남는다. 지우려면 d
 - Gotenberg는 메이저 버전이 9다. `/health`와 `/forms/chromium/convert/html` 경로는 그대로 동작한다.
 - Spring Framework 7의 `ProblemDetail`은 `type`을 따로 정하지 않으면 JSON에서 생략한다(RFC 9457: 없으면 `about:blank`). [api.md](docs/api.md) 예시를 실제 응답에 맞췄다.
 - Java 25에서 테스트를 돌리면 Mockito(byte-buddy)가 에이전트를 동적으로 붙인다는 JVM 경고가 나온다. 동작에는 영향이 없어 그대로 두었다.
+
+## 배포·운영 중 겪은 문제
+
+### 새 AWS 계정에서 서울 리전을 쓸 수 없었다
+- 문제: 새 계정은 가입 주소 국가 기준으로 리전 하나만 허용되어 서울에 Lightsail 인스턴스를 만들 수 없었다.
+- 해결: 조직의 고급 기능을 활성화하고, 관리 계정의 리전 제한 SCP(`RegionFloor`)에 서울(`ap-northeast-2`)을 추가한 뒤, 콘솔에 표시할 리전 설정까지 바꿨다.
+
+### 배포 뒤 nginx가 설정 파일을 찾지 못했다
+- 문제: 배포 스크립트를 로컬에서 시험할 때, 되돌리기 단계에서 `nginx -s reload`가 `/etc/nginx/nginx.conf`를 열지 못하고 실패했다.
+- 원인: nginx 설정을 파일 하나씩 bind mount했다. `git checkout`은 파일을 고쳐 쓰지 않고 지운 뒤 새로 만들어서, 컨테이너는 지워진 옛 파일(inode)을 계속 가리켰다.
+- 해결: 설정 폴더(`deploy/nginx`)를 통째로 연결하고 `nginx -c`로 그 안의 파일을 읽게 했다. 폴더 연결은 안의 파일이 바뀌어도 새 파일을 본다. 배포 때 `nginx -t`로 검사한 뒤 reload한다.
+
+### 앱 접근 로그에 nginx 주소가 찍혔다
+- 문제: 앱은 `X-Forwarded-For`로 클라이언트 IP를 복원했는데(`getRemoteAddr()`가 실제 IP), Tomcat 접근 로그의 `%a`는 nginx 주소였다.
+- 해결: `server.tomcat.accesslog.request-attributes-enabled=true`. 이 값이 꺼져 있으면 접근 로그는 `RemoteIpValve`가 바꾼 값이 아니라 연결 주소를 쓴다.
+- 같이 겪은 것: 관리 포트의 접근 로그는 파일 이름 앞에 `management_`를 붙여 `/dev/management_stdout`을 열려다 실패했다. Spring Boot 4에서 이 설정 이름은 `management.server.tomcat.accesslog.prefix`다(3.x의 `management.server.accesslog.prefix`는 적용되지 않았다).
 
 ## 설계 결정
 
@@ -147,7 +223,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 로그인이 없으므로 Spring Security가 기본 사용자와 임시 비밀번호를 만드는 자동 설정도 껐다.
 
 ### compose: 호스트 포트는 app만 연다
-- [compose.yaml](compose.yaml)에서 `ports`가 있는 서비스는 app 하나다. MySQL, Redis, MinIO, Gotenberg는 compose 내부 네트워크에서 서비스 이름으로만 접근된다.
+- [compose.yaml](compose.yaml)에서 `ports`가 있는 서비스는 app 하나다. 운영([compose.prod.yaml](deploy/compose.prod.yaml))에서는 app의 포트도 닫고 nginx 443만 연다. MySQL, Redis, MinIO, Gotenberg는 compose 내부 네트워크에서 서비스 이름으로만 접근된다.
 - 왜: Gotenberg는 받은 주소를 그대로 여는 브라우저라서 바깥에 열리면 내부망을 들여다보는 통로(SSRF)가 된다. DB와 Redis도 앱 말고는 접속할 이유가 없다.
 - 앱은 `healthcheck` + `depends_on: service_healthy`로 MySQL과 Redis가 준비된 뒤에 시작한다. MySQL은 `127.0.0.1`(TCP)로 확인한다. 첫 실행 때 초기화용 임시 서버는 소켓만 열어서, 소켓으로 확인하면 준비 전에 통과하기 때문이다.
 - 접속 정보와 비밀번호는 `.env` → 환경 변수로만 들어온다. `application.properties`와 `compose.yaml`에는 적지 않는다.
@@ -156,21 +232,22 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - app과 Gotenberg에 각각 `mem_limit`을 건다. Gotenberg는 `memswap_limit`도 같은 값으로 걸어 스왑을 막는다. 값은 `.env`에 있다([.env.example](.env.example)).
 - 왜: 크롬은 JVM 힙 밖에서 메모리를 써서 `-Xmx`로 막을 수 없다. 컨테이너를 나누고 상한을 걸면, 렌더링이 상한을 넘겨도 그 영향이 Gotenberg 컨테이너 안에서 끝나고 API 서버와 DB는 계속 응답한다.
 - 상한을 넘기면 일어나는 일(직접 잰 결과): 컨테이너 안의 크롬 프로세스만 강제 종료되고 Gotenberg는 그 요청에 503을 돌려준다. 컨테이너는 계속 떠 있고 다음 요청은 정상 처리됐다. `restart`는 Gotenberg 자체가 죽어 컨테이너가 내려가는 경우를 위한 것이다.
-- 스왑을 막은 이유: `mem_limit`만 걸면 RAM만 묶인다. 호스트에 스왑이 있으면 넘친 몫이 스왑으로 가서, 상한을 넘는 요청이 실패하는 대신 느리게 성공했다(1GB 상한에서 스왑 325MiB 사용). 서버를 다른 서비스와 나눠 쓰므로 상한은 스왑까지 포함해 지켜져야 하고, 실패는 503으로 빨리 드러나는 편이 원인을 찾기 쉽다.
+- 스왑을 막은 이유: `mem_limit`만 걸면 RAM만 묶인다. 호스트에 스왑이 있으면 넘친 몫이 스왑으로 가서, 상한을 넘는 요청이 실패하는 대신 느리게 성공했다(1GB 상한에서 스왑 325MiB 사용). 한 서버에서 DB와 앱이 함께 돌므로 상한은 스왑까지 포함해 지켜져야 하고, 실패는 503으로 빨리 드러나는 편이 원인을 찾기 쉽다.
   - 감수한 것: 상한을 넘는 덱은 느리게라도 성공할 기회가 없다.
 - 잴 때 본 예외: 필요한 메모리가 상한과 비슷하면 크롬이 바로 종료되지 않고, Gotenberg 전체가 1분 넘게 응답하지 않다가 회복했다. 그래서 앱 쪽 렌더링 타임아웃이 따로 필요하다.
 - app은 컨테이너 상한과 JVM 힙 상한을 따로 둔다. 힙 밖 메모리(스레드 스택, 클래스 정보)와 cwebp 프로세스가 쓸 몫이 필요하다.
 - 상한 값을 고른 이유
-  - 서버 한 대를 다른 서비스와 나눠 쓴다. 이 서비스의 메모리 몫은 4GB다(OS와 Nginx는 몫 밖).
+  - 서버는 Lightsail 4GB(메모리 3.8GB) 한 대다. 컨테이너 상한 합계를 3GB 아래로 두고 나머지를 OS·Docker·백업 작업 몫으로 남긴다.
 
     | 컨테이너 | 상한 | 근거 |
     |---|---|---|
     | app | 1g (힙 512m) | [성능 측정 계획](docs/perf-plan.md)의 측정 조건 |
-    | Gotenberg | 1536m | 아래 측정 |
-    | MySQL | 아직 없음(예산 768MiB) | 빈 DB로 쉬는 상태에서 449MiB |
-    | Redis | 아직 없음(예산 128MiB) | 쉬는 상태에서 21MiB |
+    | Gotenberg | 1g | 아래 측정. PDF에는 1080 사진을 쓴다 |
+    | MySQL | 768m (buffer pool 256M) | 빈 DB로 쉬는 상태에서 450MiB 안팎(대부분 performance_schema). 덱 텍스트만 담아 데이터가 256M 안에 들어간다 |
+    | Redis | 128m (maxmemory 100mb) | 쉬는 상태에서 21MiB |
+    | Nginx | 64m | 쉬는 상태에서 13MiB |
 
-    합계 3.4GB, 남는 몫 0.6GB. MySQL과 Redis의 상한은 서버 배포 구성([#4](https://github.com/5giran/simply-slides/issues/4))에서 건다. 그 전까지 두 값은 강제되지 않는 예산이다.
+    합계 약 2.9GB, 남는 몫 약 0.8GB. MySQL·Redis·Nginx 상한은 [compose.prod.yaml](deploy/compose.prod.yaml)에, app과 Gotenberg는 `.env`에 있다.
   - Gotenberg는 슬라이드 수 상한(100장)에 사진을 한 장씩 넣은 덱으로 쟀다. "필요한 메모리"는 비울 수 있는 파일 캐시를 뺀 값이다.
 
     | 100장 덱의 사진 크기 | 필요한 메모리 | 1g | 1536m | 렌더링 시간 | PDF 크기 |
@@ -181,16 +258,62 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
     | 1080x608 | 576MiB | 성공 1/1 | | 2.7초 | 24MB |
 
     사진 3장씩 300장(덱당 이미지 수 상한, 1080x608)을 넣은 100장 덱은 714MiB가 필요했고 1g와 1536m 모두에서 성공했다.
-  - 왜 1536m인가: 서버가 만드는 가장 큰 크기(1920)의 사진으로 채운 100장 덱이 통과하고, 그때 상한의 68%를 쓴다. 1g는 이 덱에서 실패한다. 1g로 두면 PDF 화면이 쓸 사진 크기가 메모리 때문에 1080 이하로 정해져 버린다. 2g는 통과하는 덱이 더 늘지 않는데 4GB 몫에서 남는 것이 0.1GB로 줄어 MySQL이 커질 자리가 없다. 1280m도 통과했지만 상한의 82~87%를 써서, 응답이 멈추는 구간(90% 안팎부터 관찰)에 너무 가깝다.
-  - 감수한 것: 1g보다 0.5GB를 더 쓴다. PDF 화면이 1080 크기를 쓰기로 하면 1g로 낮출 수 있다(상한의 56%). 이미지 300장을 모두 큰 크기로 넣는 덱은 재지 않았다.
+  - 왜 1g인가: PDF에 1080 사진을 쓰기로 해서([spec](docs/spec.md) "PDF 내보내기"), 가장 무거운 덱(100장, 사진 300장)도 상한의 70% 안팎(714MiB)에서 끝난다. 1920 사진을 쓰면 1536m가 필요했는데(100장에서 1g는 2/2 실패), 4GB 서버에서 0.5GB를 더 주면 MySQL과 OS 몫이 빠듯해진다.
+  - 감수한 것: PDF의 사진은 화면(1920)보다 작다. 인쇄한 종이와 PDF 보기에서는 차이가 작다.
   - 측정 환경과 한계: 맥(arm64) Docker Desktop, `gotenberg/gotenberg:9.11-chromium`, 스왑 없음, 합성 이미지(WebP 품질 80)를 파일로 직접 넘겼다. 컨테이너 안에서 cgroup 값을 0.2초 간격으로 읽었고, 조건마다 1~6회 쟀다(파일 캐시를 비우고 시작한 것이 기본이고, 2048 덱의 일부 회차만 비우지 않았다). 서버가 아니고 실제 사진도 아니므로, PDF 기능을 만들 때 서버에서 [성능 측정 계획](docs/perf-plan.md) 8번으로 다시 재고 값을 조정한다.
 
 ### CI: PR마다 빌드와 테스트
 - [ci.yml](.github/workflows/ci.yml)이 PR과 `main` push마다 `./gradlew build`를 돌린다. 테스트는 로컬과 똑같이 Testcontainers로 실제 MySQL, Redis, MinIO, Gotenberg를 띄운다.
 - job 이름은 `build`로 고정한다. `main` 보호 규칙의 필수 체크가 이 이름을 가리킨다.
 - 워크플로 권한은 읽기 전용(`contents: read`)이고, 같은 브랜치에 새 커밋이 오면 이전 실행을 취소한다. 실패하면 테스트 리포트를 내려받을 수 있게 올린다.
+- `main` push에서만 `build` 뒤에 `image`(GHCR에 올리기)와 `deployed`(서버 반영 확인)가 돈다. 아래 "배포는 서버가 받아 간다".
+
+### 배포는 서버가 받아 간다 (pull)
+- 서버의 systemd 타이머가 1분마다 GHCR의 `main` 이미지를 확인한다. 이미지 라벨(`org.opencontainers.image.revision`)의 커밋 SHA가 지금 배포된 것과 다르면, 저장소를 그 커밋으로 맞추고(compose·nginx 설정) `SHA` 태그 이미지로 컨테이너를 바꾼다.
+- CI는 서버에 접속하지 않는다. `deployed` job이 `https://slides.5giran.com/version`이 그 SHA가 될 때까지(최대 10분) 기다려서 배포 성공·실패를 Actions에 남긴다.
+- 왜: 서버로 들어오는 배포 경로가 없다. SSH로 밀어 넣으려면 22번 포트를 GitHub Actions 러너 전체(사실상 인터넷 전체)에 열고 SSH 키와 서버 주소를 GitHub에 둬야 한다. 받아 가는 방식이면 22번은 관리자 IP에만 열고, GitHub에는 비밀 값이 하나도 없다. 저장소와 패키지가 공개라 서버는 인증 없이 받는다.
+- 고려한 대안: SSH push(`authorized_keys`의 `command=`로 배포 스크립트 하나만 허용). 배포 로그가 Actions에 바로 보이는 장점이 있지만 위 이유로 고르지 않았다.
+- 실패 처리: `docker compose up --wait`가 헬스체크 통과를 기다린다. 실패하면 직전 SHA로 되돌리고, 실패한 SHA는 자동으로 다시 시도하지 않는다. 이미지는 SHA 태그로 남아 있어 `deploy.sh <SHA>`로 언제든 되돌린다.
+- 이미지는 amd64·arm64 두 가지로 만든다. jar는 아키텍처와 무관해서 Gradle 빌드는 러너 플랫폼(`$BUILDPLATFORM`)에서 한 번만 하고, 실행 단계만 아키텍처별로 만든다(arm64를 에뮬레이션으로 Gradle 빌드하면 매우 느리다). Arm 서버로 옮겨도 이미지를 다시 만들 필요가 없다.
+- 감수한 것
+  - 머지 뒤 반영까지 최대 1분이 더 걸린다. 서버가 1분마다 GHCR에 매니페스트를 묻는다.
+  - 서버가 한 대라 교체하는 동안 끊긴다. 로컬에서 같은 스크립트로 잰 결과 헬스 확인 요청이 2.6초 동안 502였다(0.1초 간격). 무중단(두 벌 띄우고 전환)은 4GB 메모리에 앱 두 벌(2g)이 들어가지 않아 하지 않았다.
+- 확인(로컬, 레지스트리와 저장소를 로컬로 바꿔 같은 스크립트 실행): 첫 배포 13초, 바뀐 것 없음 → 아무것도 안 함, 새 커밋 → 7초에 교체, 시작하자마자 죽는 이미지 → 실패 후 직전 커밋으로 되돌림·헬스 200, 같은 실패 커밋 → 다시 시도 안 함, SHA 지정 → 되돌리고 자동 배포 멈춤.
+
+### 요청은 Cloudflare를 거쳐야만 닿는다
+- 원본 서버의 443은 Lightsail 방화벽에서 Cloudflare 대역에만 열린다. 그래도 IP로 직접 들어온 TLS 접속은 nginx가 인증서를 보여 주지 않고 끊는다(`ssl_reject_handshake`, 이름이 `slides.5giran.com`이 아닌 접속).
+- 실제 클라이언트 IP: nginx는 Cloudflare 대역에서 온 요청의 `CF-Connecting-IP`만 믿는다(`set_real_ip_from`). 앱에 넘기는 `X-Forwarded-For`는 복원한 IP 하나로 **덮어쓴다**. 클라이언트가 보낸 값에 이어 붙이면 맨 앞 값을 위조할 수 있다.
+- 앱은 고정 IP(172.30.0.10)를 준 nginx가 보낸 `X-Forwarded-For`만 믿는다(Tomcat `RemoteIpValve`의 `internal-proxies`). 같은 네트워크의 다른 컨테이너가 보낸 헤더는 쓰지 않는다.
+- 요청 본문 상한 1MB: 이미지는 presigned URL로 R2에 바로 올라가서 API 본문은 JSON뿐이다. 더 큰 본문은 nginx가 413으로 끊어 앱까지 오지 않는다.
+- 접근 로그: 앱은 복원한 IP·메서드·상태·시간만 남기고 경로는 남기지 않는다(공유 토큰이 경로에 있다). nginx 로그는 경로를 남기되 `/p/{토큰}`, `/api/p/{토큰}`의 토큰을 `***`로 가린다.
+- HTTP→HTTPS 전환은 Cloudflare("Always Use HTTPS")가 한다. 원본은 80번을 열지 않는다.
+
+### actuator는 관리 포트로 분리한다
+- 운영 프로필(`prod`)에서 actuator는 8081에만 있고 health와 metrics를 연다. nginx는 `/actuator/health`만 8081로 넘기고 나머지 `/actuator`는 404로 끝낸다. metrics는 서버 안에서만 본다(`docker compose exec app curl localhost:8081/actuator/metrics`).
+- 왜: nginx 경로 규칙만으로 막으면 `/x/..;/actuator/metrics`처럼 nginx와 Tomcat이 경로를 다르게 해석하는 요청이 규칙을 빠져나갈 수 있다. 8080에 actuator가 아예 없으면 어떤 경로로도 닿지 않는다.
+- 확인: [NginxProxyTests](src/test/java/com/simplyslides/deploy/NginxProxyTests.java)가 운영 nginx 설정 파일을 그대로 nginx 컨테이너에 넣고 `prod` 프로필로 뜬 앱 앞에 세운다(운영과 다른 점은 TLS 없는 서버 블록 하나). health 200, metrics 404(앱 안에서는 200), 경로 우회 5가지가 200이 아님, 위조한 `CF-Connecting-IP`·`X-Forwarded-For` 무시, 1MB 초과 413, 버전 숨김을 확인한다.
+
+### Redis와 MySQL 설정
+- Redis: `maxmemory 100mb`, `allkeys-lru`, 저장(RDB·AOF) 끔.
+  - 캐시와 요청 횟수 카운터가 같은 Redis에 있다. 가득 차면 가장 오래 쓰이지 않은 키부터 지운다. 공격 중인 IP의 카운터는 요청마다 쓰여서 지워지지 않고, 지워지는 것은 조용한 IP의 카운터와 오래된 캐시다.
+  - `noeviction`은 가득 차면 쓰기가 실패해서 요청 횟수 제한 자체가 에러가 된다. `volatile-*`는 TTL 없는 키가 실수로 생기면 그 키가 메모리를 차지한 채 남는다.
+  - 저장을 끈 이유: 사라져도 되는 데이터이고, 저장할 때 fork로 메모리가 순간 두 배가 될 수 있어 128m 상한에서 위험하다.
+  - 감수한 것: 카운터가 지워지면 그 IP는 그 구간 동안 제한이 풀린다.
+- MySQL: `innodb_buffer_pool_size=256M`, `max_connections=50`. 데이터가 작아 buffer pool 안에 모두 들어가고, 연결 수 기본값(151)은 연결마다 메모리를 써서 768m 상한에서 위험하다.
+
+### 스왑 2GB, swappiness 10
+- 컨테이너 상한 합계(약 2.9GB)가 RAM(3.8GB)에 가깝다. 순간적으로 넘칠 때 OOM으로 컨테이너가 죽는 대신 느려지게 하려고 스왑 파일 2GB를 둔다. swappiness 10이라 평소에는 거의 쓰지 않는다.
+- Gotenberg는 지금처럼 `memswap_limit`으로 스왑을 막는다. PDF 렌더링이 스왑으로 느리게 성공하면 서버 전체가 느려진다.
+- 감수한 것: 스왑을 쓰기 시작하면 응답이 느려진다. 그 상태가 길면 상한을 다시 정해야 한다는 신호로 본다.
+
+### 백업: 매일 04:00, 30일 보관
+- 시각: 사용자가 가장 적은 새벽 4시(KST). `--single-transaction`이라 덤프하는 동안에도 쓰기를 막지 않는다. 서버가 꺼져 있어 놓친 백업은 켜진 뒤 바로 한다(`Persistent=true`).
+- 보관 30일: 한 달 안에 알아챈 실수(잘못 지운 덱 등)는 되돌릴 수 있다. 덤프가 작아 30개를 둬도 R2 무료 용량 안이다.
+- 백업 토큰은 백업 버킷 하나에만 권한이 있다. 서버가 뚫려도 이미지 버킷이나 다른 버킷은 건드릴 수 없다. 대신 그 토큰으로 백업을 지울 수는 있다.
+- 도구: rclone을 컨테이너로 실행한다(서버에 설치하지 않음). 접속 값은 `backup.env`에서 `--env-file`로만 넘겨 명령줄에 비밀 값이 남지 않는다.
 
 ## AI 코딩 도구 활용
 - Claude Code가 Issue 단위로 구현해 브랜치를 올리고, 사람이 읽고 고친 뒤 PR을 연다([CLAUDE.md](CLAUDE.md) "Issue 구현 절차").
 - #2에서 맡긴 것: 버전 조사, WebP 라이브러리 후보 비교와 실험(jar 내부 확인, 컨테이너 실행, 타임아웃 시험), 호환성 테스트 작성.
 - 직접 판단한 것: WebP 라이브러리, MinIO 대체 이미지, 첫 마이그레이션 내용, 패키지 이름.
+- 배포·운영에서 맡긴 것: 운영 compose·nginx·배포·백업 스크립트 작성, 로컬 레지스트리로 배포 스크립트 시나리오 시험(교체, 실패 시 되돌림), 빈 volume 복구 연습, 서버 준비 스크립트를 systemd 컨테이너에서 두 번 실행해 결과가 같은지 확인.
