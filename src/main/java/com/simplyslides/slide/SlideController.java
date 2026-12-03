@@ -1,5 +1,7 @@
 package com.simplyslides.slide;
 
+import java.util.List;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,7 @@ import com.simplyslides.deck.Deck;
 import com.simplyslides.deck.DeckETag;
 import com.simplyslides.deck.SlideView;
 import com.simplyslides.slide.SlideService.SlideChange;
+import com.simplyslides.slide.SlideService.SlideOrderChange;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -37,6 +40,9 @@ class SlideController {
 
 	record ReplaceSlideRequest(@NotNull(message = "REQUIRED") Layout layout,
 			@NotNull(message = "REQUIRED") JsonNode content) {
+	}
+
+	record MoveSlideRequest(@NotNull(message = "REQUIRED") Integer position) {
 	}
 
 	private final SlideService slideService;
@@ -71,6 +77,16 @@ class SlideController {
 			@PathVariable long slideId) {
 		long newVersion = slideService.delete(deck.getId(), DeckETag.requireIfMatch(ifMatch), slideId);
 		return ResponseEntity.noContent().eTag(DeckETag.of(newVersion)).build();
+	}
+
+	// 순서 변경은 내용 수정과 검증 규칙도, 영향 범위(한 장 vs 여러 장)도 달라서 경로를 따로 둔다.
+	@PutMapping("/{slideId}/position")
+	ResponseEntity<List<SlideOrder>> move(@AuthenticationPrincipal Deck deck,
+			@RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+			@PathVariable long slideId, @Valid @RequestBody MoveSlideRequest request) {
+		SlideOrderChange change = slideService.move(deck.getId(), DeckETag.requireIfMatch(ifMatch), slideId,
+				request.position());
+		return ResponseEntity.ok().eTag(DeckETag.of(change.deckVersion())).body(change.order());
 	}
 
 }

@@ -26,4 +26,12 @@ public interface SlideRepository extends JpaRepository<Slide, Long> {
 	@Query("update Slide s set s.position = s.position + :delta where s.deckId = :deckId and s.position between :from and :to")
 	int shiftPositions(long deckId, int from, int to, int delta);
 
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update Slide s set s.position = :position where s.id = :id")
+	int updatePosition(long id, int position);
+
+	// 순서 목록만 읽는다. 내용(JSON)은 가져오지 않는다.
+	@Query("select new com.simplyslides.slide.SlideOrder(s.id, s.position) from Slide s where s.deckId = :deckId order by s.position")
+	List<SlideOrder> findOrderByDeckId(long deckId);
+
 }

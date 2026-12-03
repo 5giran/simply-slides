@@ -1,5 +1,6 @@
 package com.simplyslides.slide;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -28,6 +29,10 @@ public class SlideService {
 
 	/** 바뀐 슬라이드와 새 덱 버전. */
 	public record SlideChange(Slide slide, long deckVersion) {
+	}
+
+	/** 순서 변경 뒤 덱 전체의 순서와 새 덱 버전. */
+	public record SlideOrderChange(List<SlideOrder> order, long deckVersion) {
 	}
 
 	private final SlideRepository slideRepository;
@@ -102,6 +107,36 @@ public class SlideService {
 		slideRepository.delete(slide);
 		slideRepository.shiftPositions(deckId, position + 1, lastPosition, -1);
 		return newVersion;
+	}
+
+	/**
+	 * 슬라이드를 target 자리로 옮긴다. 사이에 있는 슬라이드를 한 칸씩 밀어 자리를 만든 뒤 옮긴다.
+	 * 예) [앞, A, B, C, 뒤]에서 C(3)를 1로: 1~2번(A, B)을 +1 → C를 1로 → [앞, C, A, B, 뒤]
+	 * UPDATE 두 문장이 한 트랜잭션이고, 그 전에 덱 버전을 올리며 덱 행을 잠갔다.
+	 * 같은 버전으로 동시에 들어온 다른 순서 변경은 그 잠금에서 기다리다가 412를 받는다.
+	 */
+	@Transactional
+	public SlideOrderChange move(long deckId, long expectedVersion, long slideId, int target) {
+		long newVersion = deckVersionUpdater.increase(deckId, expectedVersion);
+		Slide slide = find(deckId, slideId);
+		if (slide.getLayout().isCover()) {
+			throw new ApiException(ErrorCode.COVER_SLIDE_LOCKED, "앞표지와 뒷표지는 옮길 수 없습니다.");
+		}
+		int backCoverPosition = slideRepository.countByDeckId(deckId) - 1;
+		if (target < 1 || target >= backCoverPosition) {
+			throw new ApiException(ErrorCode.COVER_SLIDE_LOCKED, "앞표지나 뒷표지 자리로는 옮길 수 없습니다.");
+		}
+		int from = slide.getPosition();
+		if (target < from) {
+			// 앞으로 옮긴다: [target, from-1]을 뒤로 한 칸씩.
+			slideRepository.shiftPositions(deckId, target, from - 1, +1);
+		}
+		else if (target > from) {
+			// 뒤로 옮긴다: [from+1, target]을 앞으로 한 칸씩.
+			slideRepository.shiftPositions(deckId, from + 1, target, -1);
+		}
+		slideRepository.updatePosition(slideId, target);
+		return new SlideOrderChange(slideRepository.findOrderByDeckId(deckId), newVersion);
 	}
 
 	private Slide find(long deckId, long slideId) {
