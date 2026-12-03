@@ -3,8 +3,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/5giran/simply-slides/main/deploy/server/setup.sh -o setup.sh
 #   less setup.sh && sudo bash setup.sh
 #
-# 하는 일: Docker 설치, deploy 사용자와 디렉터리, .env 자리(권한 600), 스왑 2GB,
-#          SSH 비밀번호 로그인 끄기, 자동 보안 업데이트 확인, Docker 로그 크기 상한, 배포 타이머 등록.
+# 하는 일: Docker 설치, deploy 사용자와 디렉터리, .env·backup.env 자리(권한 600), 스왑 2GB,
+#          SSH 비밀번호 로그인 끄기, 자동 보안 업데이트 확인, Docker 로그 크기 상한, 배포·백업 타이머 등록.
 # 하지 않는 일: 비밀 값 넣기. 끝나면 사람이 채울 파일 목록을 출력한다.
 set -euo pipefail
 
@@ -64,7 +64,10 @@ step ".env 자리 (권한 600, 값은 사람이 채운다)"
 if [[ ! -f $ROOT/.env ]]; then
 	install -o deploy -g deploy -m 600 "$ROOT/repo/deploy/server/env.prod.example" "$ROOT/.env"
 fi
-chmod 600 "$ROOT/.env"
+if [[ ! -f $ROOT/backup.env ]]; then
+	install -o deploy -g deploy -m 600 "$ROOT/repo/deploy/backup/backup.env.example" "$ROOT/backup.env"
+fi
+chmod 600 "$ROOT/.env" "$ROOT/backup.env"
 
 step "스왑 2GB, swappiness 10"
 # 메모리 상한 합계(약 2.9GB)가 RAM(3.8GB)에 가깝다. 순간적으로 넘칠 때 OOM으로 컨테이너가 죽는 대신 느려지게 한다.
@@ -100,17 +103,19 @@ EOF
 systemctl enable --now unattended-upgrades >/dev/null
 apt-config dump | grep -E 'APT::Periodic::(Update-Package-Lists|Unattended-Upgrade) '
 
-step "배포 타이머 (1분마다 새 이미지 확인)"
+step "배포 타이머(1분마다 새 이미지 확인), 백업 타이머(매일 04:00 KST)"
 install -m 644 "$ROOT"/repo/deploy/systemd/*.service "$ROOT"/repo/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now simply-slides-deploy.timer >/dev/null
+systemctl enable --now simply-slides-deploy.timer simply-slides-backup.timer >/dev/null
 systemctl list-timers 'simply-slides-*' --no-pager
 
 cat <<EOF
 
 == 남은 일 (사람이 한다)
 1. $ROOT/.env        의 CHANGE_ME를 채운다 (sudo -u deploy nano $ROOT/.env)
-2. $ROOT/certs/origin.pem, origin.key 에 Cloudflare 원본 인증서를 넣는다 (sudo, 권한 600)
-3. 첫 배포: sudo -u deploy $ROOT/repo/deploy/server/deploy.sh   (이후는 타이머가 한다)
+2. $ROOT/backup.env  의 CHANGE_ME를 채운다 (R2 백업 버킷 전용 토큰)
+3. $ROOT/certs/origin.pem, origin.key 에 Cloudflare 원본 인증서를 넣는다 (sudo, 권한 600)
+4. 첫 배포: sudo -u deploy $ROOT/repo/deploy/server/deploy.sh   (이후는 타이머가 한다)
    기록 보기: journalctl -u simply-slides-deploy -n 50
+5. 백업 시험: sudo -u deploy $ROOT/repo/deploy/backup/backup.sh
 EOF
