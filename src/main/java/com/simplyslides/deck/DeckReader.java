@@ -1,9 +1,8 @@
 package com.simplyslides.deck;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -20,6 +19,8 @@ import com.simplyslides.slide.SlideRepository;
 
 /**
  * 덱 전체(덱 + 슬라이드 + 이미지)를 읽어 응답 모양으로 만든다.
+ * 편집 조회와 공유 조회 모두 슬라이드 수와 무관하게 쿼리 3개다(DeckQueryCountTests가 확인한다).
+ * 1) 토큰 해시로 덱 한 건 2) 덱의 슬라이드 전부 3) 덱의 이미지 전부 + 파일(조인)
  */
 @Service
 public class DeckReader {
@@ -48,7 +49,7 @@ public class DeckReader {
 			.stream()
 			.map(SlideView::of)
 			.toList();
-		List<ImageView> images = deckImageRepository.findByDeckIdOrderById(deck.getId())
+		List<ImageView> images = deckImageRepository.findWithFileByDeckId(deck.getId())
 			.stream()
 			.map(image -> ImageView.of(image, imagePublicBaseUrl))
 			.toList();
@@ -66,20 +67,24 @@ public class DeckReader {
 			.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "발표자료를 찾을 수 없습니다."));
 	}
 
-	/** 공유 화면용: 슬라이드 전부와 슬라이드가 쓰는 이미지. */
+	/**
+	 * 공유 화면용: 슬라이드 전부와 슬라이드가 쓰는 이미지.
+	 * 이미지는 슬라이드마다 읽지 않고 덱 기준으로 한 번에 읽어 메모리에서 맞춘다(덱당 이미지 상한이 있어 양이 묶여 있다).
+	 */
 	@Transactional(readOnly = true)
 	public SharedDeckView readForShare(SharedDeckHead deck) {
 		List<Slide> slides = slideRepository.findByDeckIdOrderByPosition(deck.id());
-		// 슬라이드마다 내용이 가리키는 이미지를 읽는다.
-		Map<Long, ImageView> images = new TreeMap<>();
-		for (Slide slide : slides) {
-			for (ImageSlot slot : SlideContents.fromJson(slide.getLayout(), slide.getContent()).imageSlots()) {
-				deckImageRepository.findById(slot.imageId())
-					.ifPresent(image -> images.put(image.getId(), ImageView.of(image, imagePublicBaseUrl)));
-			}
-		}
-		return new SharedDeckView(deck.title(), slides.stream().map(SlideView::of).toList(),
-				new ArrayList<>(images.values()));
+		Set<Long> usedImageIds = slides.stream()
+			.flatMap(slide -> SlideContents.fromJson(slide.getLayout(), slide.getContent()).imageSlots().stream())
+			.map(ImageSlot::imageId)
+			.collect(Collectors.toSet());
+		// 올리기만 하고 슬라이드에 쓰지 않은 이미지는 공유 화면에 내보내지 않는다.
+		List<ImageView> images = deckImageRepository.findWithFileByDeckId(deck.id())
+			.stream()
+			.filter(image -> usedImageIds.contains(image.getId()))
+			.map(image -> ImageView.of(image, imagePublicBaseUrl))
+			.toList();
+		return new SharedDeckView(deck.title(), slides.stream().map(SlideView::of).toList(), images);
 	}
 
 }
