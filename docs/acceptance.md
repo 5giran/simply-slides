@@ -164,3 +164,8 @@
 - 【수동】 main에 머지하면 GitHub Actions가 빌드·테스트 후 서버에 배포한다.
 - 【수동】 앱, MySQL, Redis, Gotenberg가 docker compose로 함께 뜨고, Gotenberg 컨테이너에는 메모리 상한이 걸려 있다.
 - 【수동】 서버를 다시 시작해도 덱과 이미지가 그대로 있다.
+- 【수동】 서버 공인 IP로 직접 443에 접속하면 연결되지 않는다(Cloudflare를 거친 요청만 닿는다).
+- 【수동】 앱이 기록한 클라이언트 IP가 접속한 기기의 실제 IP다(Cloudflare 주소가 아니다). Cloudflare를 거치지 않고 `CF-Connecting-IP`를 보낸 값은 쓰지 않는다.
+- 【수동】 MySQL·Redis·Gotenberg 포트는 서버 밖에서 접속되지 않는다.
+- 【수동】 매일 MySQL 덤프가 R2의 백업 전용 버킷에 올라가고, 보관 기간이 지난 백업은 자동으로 지워진다.
+- 【수동】 새 서버에서 README 절차대로 백업을 복구하면 기존 덱을 편집·공유 링크로 다시 열 수 있다. 걸린 시간을 README에 기록한다.
