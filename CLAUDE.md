@@ -42,7 +42,7 @@
 
 ## GitHub 작업 흐름
 - GitHub Flow: `main` + 짧게 쓰는 기능 브랜치 `{접두어}/{issue 번호}-{짧은 이름}` (예: `feat/4-deck-token`). `main`은 보호 규칙으로 PR을 거쳐야만 바뀐다.
-- Issue 하나 = PR 하나. 큰 기능은 Epic Issue 아래 sub-issue로 단다. Issue의 완료 조건은 docs/acceptance.md 문장을 쓴다.
+- 함께 정해야 하는 Issue는 PR 하나로 묶고, PR 본문에 `Closes #a, Closes #b`로 함께 닫는다. 큰 PR은 Issue 단위 커밋으로 나눠 커밋 순서대로 읽히게 한다. 큰 기능은 Epic Issue 아래 sub-issue로 단다. Issue의 완료 조건은 docs/acceptance.md 문장을 쓴다.
 - PR 본문은 템플릿을 채운다. PR 본문이 squash 커밋 메시지가 되므로 안내 주석은 지운다. "AI 사용"에는 AI가 작성한 범위, 검증 방법, 반영하지 않은 AI 제안과 그 이유를 남긴다.
 - Squash merge만 쓴다. PR 제목이 `main`의 커밋 메시지가 되므로 아래 커밋 규칙 형식으로 쓴다.
 
