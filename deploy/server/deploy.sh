@@ -16,6 +16,8 @@ STATE=$ROOT/state
 IMAGE=${APP_IMAGE:-ghcr.io/5giran/simply-slides}
 # compose.prod.yaml이 인증서와 /version 파일 위치를 이 값으로 찾는다.
 export DEPLOY_ROOT=$ROOT
+# sudo -u deploy로 실행하면 지금 폴더(예: /home/ubuntu)를 deploy가 못 읽어 docker compose가 실패한다.
+cd "$ROOT" || exit 1
 
 log() { echo "[deploy] $*"; }
 

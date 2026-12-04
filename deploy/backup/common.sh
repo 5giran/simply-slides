@@ -31,6 +31,8 @@ prepare() {
 	# 배포 스크립트가 쓰는 값. 백업·복구는 지금 떠 있는 이미지를 그대로 쓴다.
 	IMAGE_TAG=$(cat "$ROOT/state/current" 2>/dev/null || echo none)
 	export DEPLOY_ROOT=$ROOT IMAGE_TAG
+	# sudo -u deploy로 실행하면 지금 폴더(예: /home/ubuntu)를 deploy가 못 읽어 docker compose가 실패한다.
+	cd "$ROOT" || exit 1
 	mkdir -p "$ROOT/tmp"
 	WORK=$(mktemp -d -p "$ROOT/tmp")
 	trap 'rm -rf "$WORK"' EXIT
