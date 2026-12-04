@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # 1단계(build): JDK로 실행 가능한 jar를 만든다. 테스트는 CI가 맡으므로 여기서는 돌리지 않는다.
-FROM eclipse-temurin:25-jdk-noble AS build
+# jar는 아키텍처와 무관하므로 빌드하는 기계의 플랫폼($BUILDPLATFORM)에서 한 번만 만든다.
+# amd64·arm64 이미지를 함께 만들 때 Gradle 빌드를 에뮬레이션(QEMU)으로 돌리지 않아서 빠르다.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk-noble AS build
 WORKDIR /workspace
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
@@ -9,7 +11,7 @@ COPY src/main src/main
 # Gradle 배포판과 의존성을 BuildKit 캐시에 두어 다음 빌드에서 다시 받지 않는다.
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar
 
-# 2단계: 실행에는 JRE만 넣는다. 컴파일러와 소스가 빠져 이미지가 작아진다.
+# 2단계: 실행에는 JRE만 넣는다. 이 단계는 대상 아키텍처마다 만든다. 컴파일러와 소스가 빠져 이미지가 작아진다.
 FROM eclipse-temurin:25-jre-noble
 # 컨테이너 헬스체크(compose.yaml)가 쓰는 curl. 베이스 이미지에 없다.
 RUN apt-get update \

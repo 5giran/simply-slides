@@ -1,0 +1,9 @@
+[Unit]
+Description=simply-slides: MySQL 덤프를 R2 백업 버킷에 올린다
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+ExecStart=/opt/simply-slides/repo/deploy/backup/backup.sh

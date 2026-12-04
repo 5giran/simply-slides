@@ -1,12 +1,14 @@
 name: CI
 
 # PR과 main 반영 때마다 빌드와 테스트를 돌린다.
+# main에 push되면 이어서 이미지를 GHCR에 올리고(image), 서버가 그 이미지로 바뀌었는지 확인한다(deployed).
+# 서버는 1분마다 GHCR의 main 이미지를 확인해 스스로 받는다(deploy/server/deploy.sh). CI는 서버에 접속하지 않는다.
 on:
   pull_request:
   push:
     branches: [main]
 
-# 워크플로는 저장소를 읽기만 한다.
+# 워크플로는 저장소를 읽기만 한다. 이미지를 올리는 job만 packages: write를 따로 받는다.
 permissions:
   contents: read
 
@@ -43,3 +45,71 @@ jobs:
           name: test-report
           path: build/reports/tests/test
           retention-days: 7
+
+  # main에만: amd64·arm64 이미지를 만들어 GHCR에 올린다. 태그는 커밋 SHA와 main.
+  # SHA 태그는 되돌릴 때 쓰고, 서버는 main 태그를 보고 새 커밋이 왔는지 안다.
+  image:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # GITHUB_TOKEN으로 GHCR에 올린다. 장기 토큰을 만들지 않는다.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # arm64 실행 단계(apt-get, useradd)를 amd64 러너에서 돌리려고 에뮬레이터를 켠다.
+      # Gradle 빌드는 Dockerfile에서 러너 플랫폼으로 한 번만 돈다($BUILDPLATFORM).
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 태그와 OCI 라벨(org.opencontainers.image.revision = 커밋 SHA)을 만든다. 서버는 이 라벨로 커밋을 안다.
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=main
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # 서버가 새 이미지로 바뀌었는지 확인한다. /version이 이 커밋 SHA가 되면 성공이다.
+  # 서버는 1분마다 확인하고, 헬스체크가 실패하면 이전 SHA로 되돌린다. 그러면 이 job이 시간 초과로 실패한다.
+  deployed:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://slides.5giran.com
+    steps:
+      - name: 서버가 이 커밋으로 바뀔 때까지 기다린다
+        run: |
+          for i in $(seq 1 40); do
+            deployed=$(curl -fsS --max-time 5 https://slides.5giran.com/version || true)
+            if [ "$deployed" = "$GITHUB_SHA" ]; then
+              echo "배포됨: $deployed"
+              exit 0
+            fi
+            echo "기다리는 중 ($i/40): 서버 버전 ${deployed:-없음}"
+            sleep 15
+          done
+          echo "::error::10분 안에 서버가 $GITHUB_SHA 로 바뀌지 않았다. 서버에서 journalctl -u simply-slides-deploy 로 확인한다."
+          exit 1
