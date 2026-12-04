@@ -15,8 +15,8 @@ import com.simplyslides.TestcontainersConfiguration;
 
 /**
  * Spring Security는 설정이 없으면 모든 요청을 401로 막는다.
- * 지금은 전부 허용이므로, 요청이 Security에서 막히지 않고 뒤(DispatcherServlet)까지 닿는지만 확인한다.
- * 없는 경로를 부르므로 닿았다면 404다.
+ * 편집 API(/api/deck 아래)가 아닌 경로는 허용이므로, 요청이 Security에서 막히지 않고 뒤(DispatcherServlet)까지 닿는지 확인한다.
+ * 없는 경로를 부르므로 닿았다면 404다. 편집 API의 401은 DeckApiTests가 확인한다.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest

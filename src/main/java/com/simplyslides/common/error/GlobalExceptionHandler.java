@@ -27,14 +27,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	private static final String CODE = "code";
 
-	record Violation(String field, String reason) {
-	}
+	private static final String VIOLATIONS = "violations";
 
 	// 서비스 규칙 위반. 상태와 code는 ErrorCode가, detail은 예외 메시지가 정한다.
 	@ExceptionHandler(ApiException.class)
 	ProblemDetail handleApiException(ApiException ex) {
 		ProblemDetail problem = problemDetail(ex.getErrorCode());
 		problem.setDetail(ex.getMessage());
+		if (!ex.getViolations().isEmpty()) {
+			problem.setProperty(VIOLATIONS, ex.getViolations());
+		}
 		return problem;
 	}
 
@@ -54,7 +56,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			.stream()
 			.map(error -> new Violation(error.getField(), error.getDefaultMessage()))
 			.toList();
-		ex.getBody().setProperty("violations", violations);
+		ex.getBody().setProperty(VIOLATIONS, violations);
 		return super.handleMethodArgumentNotValid(ex, headers, status, request);
 	}
 
