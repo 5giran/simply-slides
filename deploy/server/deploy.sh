@@ -85,6 +85,12 @@ if switch_to "$target"; then
 	echo "$target" >"$STATE/public/version"
 	rm -f "$STATE/failed"
 	log "완료: $target ($(($(date +%s) - started))초)"
+	# 배포마다 예전 앱 이미지가 남는다. 이 저장소의 이미지 중 컨테이너가 쓰지 않고 만든 지 7일이 지난 것은 지운다.
+	# 라벨로 앱 이미지만 고른다(until은 받은 시각이 아니라 만든 시각이라, 백업 때만 쓰는 rclone도 지워진다).
+	# 그보다 오래된 커밋으로 되돌릴 때는 GHCR에서 SHA 태그로 다시 받는다.
+	docker image prune --all --force --filter "until=168h" \
+		--filter "label=org.opencontainers.image.source=https://github.com/5giran/simply-slides" >/dev/null ||
+		log "오래된 이미지 정리 실패(배포는 성공)"
 	exit 0
 fi
 
