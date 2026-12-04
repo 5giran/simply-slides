@@ -22,7 +22,8 @@ rclone() {
 }
 
 prepare() {
-	if grep -q 'CHANGE_ME' "$BACKUP_ENV"; then
+	# 주석 줄은 보지 않는다(예시 파일의 안내 문구에도 CHANGE_ME가 들어 있다).
+	if grep -Eq '^[^#]*CHANGE_ME' "$BACKUP_ENV"; then
 		log "$BACKUP_ENV에 채우지 않은 값(CHANGE_ME)이 있다"
 		exit 1
 	fi
