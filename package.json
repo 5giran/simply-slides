@@ -1,0 +1,9 @@
+{
+  "name": "simply-slides-front-tests",
+  "private": true,
+  "description": "프론트의 순수 함수 테스트용. 의존성과 빌드 단계는 없다. 이 파일은 src 아래 .js 파일을 ES 모듈로 읽게 하려고 둔다.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/test/js/*.test.js"
+  }
+}

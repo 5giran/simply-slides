@@ -7,10 +7,10 @@
 
 ## 실행과 테스트
 
-필요한 것: JDK 25, Docker.
+필요한 것: JDK 25, Docker, Node.js 20 이상(화면 쪽 순수 함수 테스트에만 쓴다. 앱 실행과 Docker 이미지에는 필요 없다).
 
 ```bash
-./gradlew build      # 컴파일 + 테스트 (Testcontainers가 MySQL, Redis, MinIO, Gotenberg를 띄운다)
+./gradlew build      # 컴파일 + 테스트 (Testcontainers가 MySQL, Redis, MinIO, Gotenberg를 띄운다. 화면 테스트는 node --test)
 ./gradlew bootTestRun # 같은 컨테이너를 띄운 채 로컬에서 앱 실행
 ```
 
@@ -295,6 +295,45 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 틀린 공유 토큰은 401이 아니라 404다. 응답에 편집 토큰, 해시, 덱 버전은 없다.
 - 쿼리 수는 아래 "성능 측정"에 있다.
 
+### 화면: 프레임워크 없이, 그리기는 순수 함수 하나 (#15 #16)
+- 화면은 정적 파일([static/](src/main/resources/static))과 REST API만 쓴다. 서버 템플릿, 번들러, 빌드 단계가 없다. 서버는 확장자 없는 화면 주소(`/e`, `/p/{shareToken}`)를 HTML 파일로 넘겨 줄 뿐이다([WebConfig](src/main/java/com/simplyslides/common/config/WebConfig.java)).
+- 슬라이드 그리기는 [slide-render.js](src/main/resources/static/js/slide-render.js)의 `slideTree(슬라이드 데이터)` 하나다. 편집, 전체보기 썸네일, 레이아웃 고르기의 미리보기, 재생, 공유 보기가 모두 이 함수를 쓴다.
+  - 이 함수는 DOM을 만들지 않고 `{ tag, attrs, children }` 트리만 돌려준다. 그래서 브라우저 없이 `node --test`로 "제목 칸이 강조된다, 빈 칸은 재생 화면에 없다" 같은 문장을 그대로 시험한다.
+  - 트리를 실제 요소로 바꾸는 곳은 [dom.js](src/main/resources/static/js/dom.js)의 `toDom` 한 곳이고, 글자는 `createTextNode`로만 넣는다. 사용자 글자가 HTML로 해석될 길이 구조에 없다. 문자열을 HTML로 해석하는 API를 쓰는 파일이 생기면 테스트([no-html-sinks.test.js](src/test/js/no-html-sinks.test.js))가 실패한다.
+- 화면마다 상태 객체 하나(`state`)와 `view(state)` 하나를 두고, 상태를 바꾼 뒤 `render()`로 통째로 다시 그린다. 덱 하나는 100장까지라 차이를 계산해 고치는 층이 필요 없다고 봤다.
+  - 예외 하나: 글자 칸을 고친 직후에는 그 칸만 바꾼다. 통째로 다시 그리면 그 순간 누른 다른 칸이 사라져 누르기가 무시된다.
+- 슬라이드 크기는 CSS 컨테이너 단위(`cqi` = 슬라이드 폭의 1%)로 적는다([slide.css](src/main/resources/static/css/slide.css)). 2열 썸네일이든 전체 화면이든 같은 비율로 그려지고, JS가 크기를 재서 확대·축소하지 않는다.
+- 스크립트와 스타일은 모두 파일로 둔다. HTML에 인라인 스크립트·스타일이 없고 `style` 속성도 쓰지 않아서(`toDom`이 거부한다), 보안 헤더(CSP)를 붙일 때 예외를 둘 필요가 없다.
+- 감수한 것: 컴포넌트 단위 상태나 부분 갱신이 없다. 화면이 더 복잡해지면 프레임워크로 옮긴다. 그때 `slideTree`와 API 모듈은 그대로 쓰도록 DOM과 떼어 두었다.
+
+### 화면: 수정 요청은 한 줄로 세우고, 412는 다시 읽는다 (#15)
+- 수정마다 덱 버전이 오르고 다음 수정은 새 버전을 `If-Match`로 보내야 한다. 칸을 연달아 고치면 앞 응답을 받기 전에 다음 요청이 나가 내 요청끼리 412가 난다. 그래서 수정 요청을 줄(Promise 하나)에 세워 하나씩 보낸다([edit.js](src/main/resources/static/js/edit.js) `mutate`).
+- 화면은 응답을 기다리지 않고 먼저 고친다. 실패하면(412, 400 규칙 위반, 연결 끊김) 서버에서 덱을 다시 읽어 실제 상태로 되돌리고 이유를 알린다. 그때 줄에 남아 있던 요청은 예전 화면을 바탕으로 만든 것이라 보내지 않는다.
+- 감수한 것: 412가 나면 방금 고친 글자는 사라진다. 두 사람의 수정을 합치지 않는다(서버도 덱 버전 하나만 본다).
+- 화면의 검사는 안내용이다. 구성원 7명째는 보내기 전에 "다음 장에 이어 만들까요?"를 묻지만, 묻지 않고 보내도 서버가 400으로 막는다.
+
+### 화면: 토큰을 두는 곳 (#15)
+- 편집 링크는 `/e#{편집 토큰}`이다. `#` 뒤는 브라우저가 서버로 보내지 않아서 접속 로그, 프록시, Referer에 남지 않는다. API에는 `Authorization` 헤더로만 보낸다.
+- 이 기기에서 만들거나 연 덱은 브라우저 저장소(localStorage)에 기억해 홈 목록으로 보여 준다. 토큰 원문은 서버에 없으므로(해시만 저장) 링크를 잃으면 되찾을 수 없다고 만들 때 알린다.
+- 공유 링크는 읽기만 허용하므로 경로(`/p/{shareToken}`)에 둔다. 화면 파일은 누구에게나 같고, 토큰이 맞는지는 화면이 부르는 `GET /api/p/{shareToken}`이 판단한다.
+
+### 정적 파일: 저장하되 쓸 때마다 확인한다 (#15)
+- `spring.web.resources.cache.cachecontrol.no-cache=true`. Spring Security의 기본값(`no-store`)이면 화면을 열 때마다 JS, CSS, 글꼴(2MB)을 전부 다시 받는다. `no-cache`는 저장해 두고 `If-Modified-Since`로 물어 바뀌지 않았으면 304만 받는다.
+- 왜 긴 캐시(`max-age`)가 아닌가: 빌드 단계가 없어 파일 이름에 내용 해시를 붙이지 않는다. 길게 저장하면 배포 뒤에도 예전 JS가 남는다.
+- 감수한 것: 파일마다 확인 요청이 한 번씩 간다.
+- 글꼴(Pretendard)은 우리 서버가 준다. 화면이 다른 서버로 요청을 보내지 않는다.
+
+### 재생: 모듈 하나, 스크롤 보기는 화면 밖을 나중에 그린다 (#16)
+- 편집 화면의 [재생]과 공유 보기가 [player.js](src/main/resources/static/js/player.js) 하나를 쓴다. 공유 보기는 종료할 곳이 없어 종료 버튼만 없다.
+- 슬라이드 폭은 CSS 한 줄(`min(화면 폭, 남는 높이 × 16/9)`)로 정한다. 세로로 들면 폭에 꽉 차서 가운데에 놓이고, 가로로 돌린 휴대폰에서는 버튼 줄을 오른쪽에 세로로 두어 슬라이드가 화면 높이를 다 쓴다.
+- 스크롤 보기는 시작하는 장의 앞뒤 한 장만 바로 그리고, 나머지는 `content-visibility: auto`로 화면에 가까워질 때 그린다. 그리기 전에도 `contain-intrinsic-size`로 슬라이드 높이만큼 자리를 잡아 스크롤 위치가 밀리지 않는다.
+- 아직 없는 것: 이미지 미리 불러오기와 대표 색 자리. 이미지 기능과 함께 넣는다.
+
+### 화면 테스트: Node 내장 러너 (#15 #16)
+- 순수 함수(그리기, 내용 고치기, 순서 바꾸기, 이 기기의 덱 목록)는 `node --test`로 시험한다([src/test/js](src/test/js)). 의존성 설치가 없고(`node_modules` 없음), Gradle `check`에 묶어 `./gradlew build` 한 번으로 서버 테스트와 함께 돈다.
+- 정적 파일이 실제로 나가는지(화면 경로, 형식, 캐시 헤더, 인라인 스크립트 없음)는 서버 쪽 테스트([StaticPagesTests](src/test/java/com/simplyslides/web/StaticPagesTests.java))가 본다.
+- 감수한 것: 빌드에 Node가 필요해진다. 누르기·길게 누르기·스와이프처럼 브라우저에서만 일어나는 것은 자동 테스트가 없고 손으로 확인했다.
+
 ### compose: 호스트 포트는 app만 연다
 - [compose.yaml](compose.yaml)에서 `ports`가 있는 서비스는 app 하나다. 운영([compose.prod.yaml](deploy/compose.prod.yaml))에서는 app의 포트도 닫고 nginx 443만 연다. MySQL, Redis, MinIO, Gotenberg는 compose 내부 네트워크에서 서비스 이름으로만 접근된다.
 - 왜: Gotenberg는 받은 주소를 그대로 여는 브라우저라서 바깥에 열리면 내부망을 들여다보는 통로(SSRF)가 된다. DB와 Redis도 앱 말고는 접속할 이유가 없다.
@@ -423,3 +462,4 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 직접 판단한 것: WebP 라이브러리, MinIO 대체 이미지, 첫 마이그레이션 내용, 패키지 이름.
 - 배포·운영에서 맡긴 것: 운영 compose·nginx·배포·백업 스크립트 작성, 로컬 레지스트리로 배포 스크립트 시나리오 시험(교체, 실패 시 되돌림), 빈 volume 복구 연습, 서버 준비 스크립트를 systemd 컨테이너에서 두 번 실행해 결과가 같은지 확인.
 - #5·#6·#7·#11에서 맡긴 것: 스키마, 구현, 완료 조건 문장별 테스트, 쿼리 수 측정(개선 전 구현을 먼저 만들어 재고 고쳤다). 검증은 `./gradlew build`와 동시 요청 테스트로 했다.
+- #15·#16에서 맡긴 것: 화면 전체(정적 파일), 순수 함수 테스트, Chrome DevTools의 휴대폰 크기 화면에서 한 동작 확인(412 뒤 다시 읽기, 글자가 HTML로 해석되지 않는지, 가로·세로 재생). 이미지와 PDF 화면은 API가 없어 응답 형식을 추측하지 않고 뺐다.

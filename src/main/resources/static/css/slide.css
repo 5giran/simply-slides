@@ -1,0 +1,290 @@
+/* 슬라이드 한 장의 모양. slide-render.js가 만든 구조에 입힌다.
+   편집, 전체보기, 재생, 공유 보기가 이 파일 하나를 함께 쓴다(테마 1개: 흰 바탕, 검정 글씨, 노란 형광펜).
+
+   크기는 전부 cqi(슬라이드 폭의 1%)로 적는다. 슬라이드가 작은 썸네일이든 전체 화면이든 같은 비율로 그려지고,
+   JS로 크기를 재거나 확대·축소하지 않는다. 100cqi = 슬라이드 폭, 56.25cqi = 슬라이드 높이. */
+
+.slide {
+	--slide-bg: #ffffff;
+	--slide-ink: #111111;
+	--slide-sub: #555555;
+	--slide-ghost: #9a9a9a; /* 편집 모드의 자리 안내 */
+	--slide-blank: #e6e6e6; /* 빈 이미지 칸 */
+	--slide-mark: #ffe600; /* 노란 형광펜: 한 장에 하나뿐인 강조 */
+
+	container-type: inline-size; /* 안쪽의 cqi가 이 틀의 폭을 기준으로 삼는다 */
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	overflow: hidden;
+	background: var(--slide-bg);
+	color: var(--slide-ink);
+	font-family: var(--font);
+	text-align: left;
+}
+
+.slide__body {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 2.4cqi;
+	padding: 6cqi 8cqi;
+	font-size: 3cqi;
+	font-weight: 500;
+	line-height: 1.35;
+	/* 한글은 단어 중간에서 끊지 않는다. 띄어쓰기 없는 긴 글자만 어디서든 끊는다. */
+	word-break: keep-all;
+	overflow-wrap: anywhere;
+}
+
+.slide p {
+	margin: 0;
+	white-space: pre-wrap; /* 사용자가 넣은 줄바꿈을 그대로 보여 준다 */
+}
+
+/* 강조: 글자 뒤에 형광펜을 긋는다. 여러 줄이면 줄마다 따로 칠한다. */
+.slide .mark {
+	padding: 0 0.12em;
+	background-color: var(--slide-mark);
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+/* 강조 글자의 크기 단계. 글자 수가 많을수록 큰 번호(작은 글자)를 받는다(slide-render.js). */
+.slide .fit-1 { font-size: 8cqi; }
+.slide .fit-2 { font-size: 6cqi; }
+.slide .fit-3 { font-size: 4cqi; }
+.slide .fit-4 { font-size: 2.6cqi; }
+
+.slide .fit-1,
+.slide .fit-2,
+.slide .fit-3,
+.slide .fit-4 {
+	font-weight: 800;
+	line-height: 1.3;
+	letter-spacing: -0.01em;
+	text-wrap: balance;
+}
+
+/* 빈 이미지 칸 */
+.slide .image-slot {
+	background: var(--slide-blank);
+}
+
+/* 편집 모드에서만 보이는 것: 빈 선택 칸의 자리 안내, 추가 버튼 */
+/* p를 붙여 칸마다 정한 글자색보다 우선하게 한다. */
+.slide p.is-empty {
+	color: var(--slide-ghost);
+	font-weight: 500;
+}
+
+/* 추가 버튼은 구석에 띄워서, 편집 화면과 재생 화면의 배치가 같게 한다. */
+.slide .slide-add {
+	position: absolute;
+	right: 3cqi;
+	bottom: 3cqi;
+	padding: 1cqi 2cqi;
+	border: 0.3cqi dashed var(--slide-ghost);
+	border-radius: 1cqi;
+	background: var(--slide-bg);
+	color: var(--slide-sub);
+	font: inherit;
+	font-size: 2.4cqi;
+	cursor: pointer;
+}
+
+/* 휴대폰에서는 버튼이 작게 그려지므로, 누를 수 있는 범위만 바깥으로 넓힌다. */
+.slide .slide-add::after {
+	content: "";
+	position: absolute;
+	inset: -3cqi;
+}
+
+/* ── 앞표지 · 뒷표지 ── */
+.slide .cover__image {
+	position: absolute;
+	inset: 0;
+}
+
+.slide .cover__title,
+.slide .cover__sub {
+	position: relative; /* 배경 사진 위에 놓인다 */
+}
+
+.slide .cover__sub {
+	color: var(--slide-sub);
+	font-size: 3cqi;
+}
+
+/* ── 구성원: 모두 같은 크기 ── */
+.slide .team {
+	--photo: 16cqi;
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 3cqi;
+}
+
+.slide .team[data-count="1"] { grid-template-columns: 1fr; }
+.slide .team[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
+.slide .team[data-count="4"] { grid-template-columns: repeat(4, 1fr); }
+
+/* 5~6명은 두 줄이 되므로 사진을 줄인다. */
+.slide .team[data-count="5"],
+.slide .team[data-count="6"] {
+	--photo: 9cqi;
+}
+
+.slide .member {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.8cqi;
+	min-width: 0;
+	text-align: center;
+}
+
+.slide .member__photo {
+	width: var(--photo);
+	aspect-ratio: 1;
+}
+
+.slide .member__name {
+	font-size: 2.8cqi;
+	font-weight: 700;
+}
+
+.slide .member__role {
+	color: var(--slide-sub);
+	font-size: 2.2cqi;
+}
+
+/* ── 목차 ── */
+.slide .agenda {
+	display: flex;
+	flex-direction: column;
+	gap: 1.2cqi;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	counter-reset: agenda;
+	font-size: 4.4cqi;
+	font-weight: 700;
+}
+
+.slide .agenda[data-count="5"],
+.slide .agenda[data-count="6"],
+.slide .agenda[data-count="7"] {
+	font-size: 3.4cqi;
+}
+
+.slide .agenda__item {
+	display: flex;
+	gap: 2cqi;
+	counter-increment: agenda;
+}
+
+.slide .agenda__item::before {
+	content: counter(agenda, decimal-leading-zero);
+	color: var(--slide-ghost);
+	font-variant-numeric: tabular-nums;
+}
+
+.slide .agenda__text {
+	flex: 1;
+	min-width: 0;
+}
+
+/* ── 한 문장 ── */
+.slide .statement {
+	align-items: center;
+	text-align: center;
+}
+
+/* ── 사진 꽉 ── */
+.slide .full-photo {
+	padding: 0;
+}
+
+.slide .full-photo__image {
+	position: absolute;
+	inset: 0;
+}
+
+.slide .full-photo__caption {
+	position: absolute;
+	left: 4cqi;
+	bottom: 4cqi;
+	max-width: 80cqi;
+	padding: 0.6cqi 1.4cqi;
+	background: var(--slide-bg);
+	font-size: 2.4cqi;
+}
+
+/* ── 사진+글 ── */
+.slide .photo-text {
+	flex-direction: row;
+	gap: 0;
+	padding: 0;
+}
+
+.slide .photo-text__image {
+	flex: 0 0 50%;
+}
+
+.slide .photo-text__body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	justify-content: center;
+	min-width: 0;
+	padding: 5cqi;
+}
+
+/* 글 칸이 슬라이드의 절반이라 한 단계씩 작게 */
+.slide .photo-text__text.fit-1 { font-size: 5.4cqi; }
+.slide .photo-text__text.fit-2 { font-size: 4cqi; }
+.slide .photo-text__text.fit-3 { font-size: 2.8cqi; }
+.slide .photo-text__text.fit-4 { font-size: 2cqi; }
+
+/* ── 큰 숫자 ── */
+.slide .big-number {
+	align-items: center;
+	gap: 1.6cqi;
+	text-align: center;
+}
+
+.slide .big-number__number.fit-1 { font-size: 22cqi; }
+.slide .big-number__number.fit-2 { font-size: 13cqi; }
+.slide .big-number__number.fit-3 { font-size: 8cqi; }
+.slide .big-number__number.fit-4 { font-size: 5cqi; }
+
+.slide .big-number__number {
+	line-height: 1.1;
+}
+
+.slide .big-number__desc {
+	color: var(--slide-sub);
+	font-size: 3.2cqi;
+}
+
+/* ── 편집 중인 칸: 글자 칸 자리에 입력 칸(textarea)이 같은 글꼴·크기로 들어간다 ── */
+.slide .slot-input {
+	display: block;
+	width: 100%;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	outline: 0.4cqi solid var(--slide-mark);
+	outline-offset: 0.6cqi;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	text-align: inherit;
+	resize: none;
+	overflow: hidden;
+	field-sizing: content; /* 내용 높이에 맞춘다. 지원하지 않는 브라우저는 JS가 높이를 맞춘다(edit.js). */
+}
