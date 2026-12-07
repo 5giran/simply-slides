@@ -64,7 +64,7 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 
 ### Lightsail 방화벽
 - 443(TCP): Cloudflare 대역에만 연다. IPv4와 IPv6 규칙이 따로 있어서 둘 다 넣는다. 대역 목록은 [cloudflare-ips.conf](deploy/nginx/cloudflare-ips.conf)와 같다.
-- 22(TCP): 관리자 IP와 Lightsail 브라우저 SSH에만 연다. 배포는 서버가 받아 가므로 GitHub Actions가 들어올 길이 필요 없다.
+- 22(TCP): 모든 IP에 연다. 로그인은 키로만 되고(비밀번호·root 로그인 끔), OpenSSH 보안 업데이트는 자동으로 받는다. 처음에는 관리자 IP에만 열었다가 바꿨다(아래 "작업 장소가 바뀌면 SSH가 막혔다"). 배포는 서버가 받아 가므로 SSH를 쓰지 않는다.
 - 그 밖의 포트는 열지 않는다. compose도 nginx 443 말고는 호스트에 포트를 열지 않는다(Docker가 연 포트는 ufw를 우회하므로 포트를 열지 않는 것이 1차 방어, 호스트 밖 방화벽이 2차 방어).
 
 ### 백업과 복구
@@ -154,6 +154,11 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 - 문제: 앱은 `X-Forwarded-For`로 클라이언트 IP를 복원했는데(`getRemoteAddr()`가 실제 IP), Tomcat 접근 로그의 `%a`는 nginx 주소였다.
 - 해결: `server.tomcat.accesslog.request-attributes-enabled=true`. 이 값이 꺼져 있으면 접근 로그는 `RemoteIpValve`가 바꾼 값이 아니라 연결 주소를 쓴다.
 - 같이 겪은 것: 관리 포트의 접근 로그는 파일 이름 앞에 `management_`를 붙여 `/dev/management_stdout`을 열려다 실패했다. Spring Boot 4에서 이 설정 이름은 `management.server.tomcat.accesslog.prefix`다(3.x의 `management.server.accesslog.prefix`는 적용되지 않았다).
+
+### 작업 장소가 바뀌면 SSH가 막혔다
+- 문제: 22번을 관리자 IP 하나에만 열었다. 작업 장소(와이파이)를 옮기자 공인 IP가 바뀌어 SSH 접속이 시간 초과로 끊겼다. 사이트는 정상이었다.
+- 해결: 22번을 모든 IP에 열고 키 로그인만 받는다. 고려한 대안은 장소를 옮길 때마다 방화벽 규칙을 바꾸는 것(매번 AWS 로그인이 필요하다), Tailscale 같은 사설망으로만 SSH를 받는 것(22번이 인터넷에 보이지 않아 더 안전하지만 계정과 구성 요소가 하나씩 늘어난다)이었다. 서버 한 대 규모에서는 키 로그인과 자동 보안 업데이트로 충분하다고 봤다.
+- 감수한 것: 로그인 시도 봇이 로그에 쌓인다. OpenSSH에 원격 취약점이 나오면 패치가 깔리기 전까지 노출된다.
 
 ## 설계 결정
 
@@ -383,7 +388,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 ### 배포는 서버가 받아 간다 (pull)
 - 서버의 systemd 타이머가 1분마다 GHCR의 `main` 이미지를 확인한다. 이미지 라벨(`org.opencontainers.image.revision`)의 커밋 SHA가 지금 배포된 것과 다르면, 저장소를 그 커밋으로 맞추고(compose·nginx 설정) `SHA` 태그 이미지로 컨테이너를 바꾼다.
 - CI는 서버에 접속하지 않는다. `deployed` job이 `https://slides.5giran.com/version`이 그 SHA가 될 때까지(최대 10분) 기다려서 배포 성공·실패를 Actions에 남긴다.
-- 왜: 서버로 들어오는 배포 경로가 없다. SSH로 밀어 넣으려면 22번 포트를 GitHub Actions 러너 전체(사실상 인터넷 전체)에 열고 SSH 키와 서버 주소를 GitHub에 둬야 한다. 받아 가는 방식이면 22번은 관리자 IP에만 열고, GitHub에는 비밀 값이 하나도 없다. 저장소와 패키지가 공개라 서버는 인증 없이 받는다.
+- 왜: 서버로 들어오는 배포 경로가 없다. SSH로 밀어 넣으려면 22번 포트를 GitHub Actions 러너 전체(사실상 인터넷 전체)에 열고 SSH 키와 서버 주소를 GitHub에 둬야 한다. 받아 가는 방식이면 GitHub에는 SSH 키도 서버 주소도 없고, 비밀 값이 하나도 없다. 저장소와 패키지가 공개라 서버는 인증 없이 받는다.
 - 고려한 대안: SSH push(`authorized_keys`의 `command=`로 배포 스크립트 하나만 허용). 배포 로그가 Actions에 바로 보이는 장점이 있지만 위 이유로 고르지 않았다.
 - 실패 처리: `docker compose up --wait`가 헬스체크 통과를 기다린다. 실패하면 직전 SHA로 되돌리고, 실패한 SHA는 자동으로 다시 시도하지 않는다. 이미지는 SHA 태그로 남아 있어 `deploy.sh <SHA>`로 언제든 되돌린다.
 - 이미지는 amd64·arm64 두 가지로 만든다. jar는 아키텍처와 무관해서 Gradle 빌드는 러너 플랫폼(`$BUILDPLATFORM`)에서 한 번만 하고, 실행 단계만 아키텍처별로 만든다(arm64를 에뮬레이션으로 Gradle 빌드하면 매우 느리다). Arm 서버로 옮겨도 이미지를 다시 만들 필요가 없다.
