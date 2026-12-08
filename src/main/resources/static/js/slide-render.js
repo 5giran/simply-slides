@@ -241,8 +241,8 @@ function imageElement(kind, slot, image, sources, lazy) {
 	});
 }
 
-// 파일이 다 오면 깔아 둔 대표 색을 걷는다. 투명한 곳이 있는 PNG 뒤로 색이 비치지 않게 한다.
-function markLoaded(event) {
+/** <img>의 onload에 건다. 파일이 다 오면 깔아 둔 대표 색을 걷는다. 투명한 곳이 있는 PNG 뒤로 색이 비치지 않게 한다. */
+export function markLoaded(event) {
 	event.currentTarget.classList.add('is-loaded');
 }
 

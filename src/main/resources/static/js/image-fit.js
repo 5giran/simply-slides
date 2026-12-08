@@ -96,14 +96,23 @@ export function imageSources(image, kind, slideVw = 100) {
  * @param slotRatio 칸의 가로세로 비율
  */
 export function anchorCrop(anchor, ratio, slotRatio) {
+	const crop = exactAnchorCrop(anchor, ratio, slotRatio);
+	// 저장하는 값은 소수 여섯 자리로 줄인다. 끝 기준에서도 x + width가 1을 넘지 않게 x를 줄인 폭에서 다시 구한다.
+	const width = round(crop.width, 6);
+	const height = round(crop.height, 6);
+	const position = ANCHOR_POSITIONS[anchor] ?? ANCHOR_POSITIONS.center;
+	return { x: round((1 - width) * position, 6), y: round((1 - height) * position, 6), width, height };
+}
+
+function exactAnchorCrop(anchor, ratio, slotRatio) {
 	const position = ANCHOR_POSITIONS[anchor] ?? ANCHOR_POSITIONS.center;
 	if (ratio > slotRatio) {
 		// 이미지가 칸보다 옆으로 길다: 높이는 다 보이고 좌우가 잘린다.
-		const width = round(slotRatio / ratio, 6);
-		return { x: round((1 - width) * position, 6), y: 0, width, height: 1 };
+		const width = slotRatio / ratio;
+		return { x: (1 - width) * position, y: 0, width, height: 1 };
 	}
-	const height = round(ratio / slotRatio, 6);
-	return { x: 0, y: round((1 - height) * position, 6), width: 1, height };
+	const height = ratio / slotRatio;
+	return { x: 0, y: (1 - height) * position, width: 1, height };
 }
 
 /** 기준점 버튼이 움직이는 방향. 'x'(좌우) | 'y'(위아래) | null(이미지와 칸의 비율이 같아 잘리는 곳이 없다). */
@@ -146,7 +155,7 @@ export function imageBox(slot, ratio, slotRatio) {
 		const height = Math.min(1, slotRatio / ratio);
 		return { x: round((1 - width) / 2, 6), y: round((1 - height) / 2, 6), width: round(width, 6), height: round(height, 6) };
 	}
-	const crop = fitCrop(validCrop(slot?.crop) ? slot.crop : anchorCrop('center', ratio, slotRatio), ratio, slotRatio);
+	const crop = fitCrop(validCrop(slot?.crop) ? slot.crop : exactAnchorCrop('center', ratio, slotRatio), ratio, slotRatio);
 	return {
 		x: round(-crop.x / crop.width, 6),
 		y: round(-crop.y / crop.height, 6),

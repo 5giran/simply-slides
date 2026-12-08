@@ -64,6 +64,7 @@ export function fakeDocument() {
 	});
 	return {
 		createElement: (tag) => element(tag),
+		createElementNS: (namespace, tag) => element(tag),
 		createTextNode: (text) => ({ textNode: text }),
 	};
 }
