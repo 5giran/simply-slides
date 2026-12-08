@@ -27,11 +27,15 @@ public class ImageService {
 
 	private final ImageStorage storage;
 
+	private final ImageProcessingQueue queue;
+
 	private final ImageProperties properties;
 
-	ImageService(DeckImageRepository deckImages, ImageStorage storage, ImageProperties properties) {
+	ImageService(DeckImageRepository deckImages, ImageStorage storage, ImageProcessingQueue queue,
+			ImageProperties properties) {
 		this.deckImages = deckImages;
 		this.storage = storage;
+		this.queue = queue;
 		this.properties = properties;
 	}
 
@@ -58,7 +62,7 @@ public class ImageService {
 	}
 
 	/**
-	 * 업로드 완료 알림. 파일이 저장소에 있으면 PROCESSING으로 넘긴다.
+	 * 업로드 완료 알림. 파일이 저장소에 있으면 PROCESSING으로 바꾸고 처리 대기열에 넣는다.
 	 * 이미 넘어간 이미지에 알림이 또 오면(재전송) 아무것도 하지 않고 지금 상태를 돌려준다.
 	 * 저장소 확인(HEAD)은 트랜잭션 밖에서 한다. 외부 호출을 기다리는 동안 DB 커넥션을 잡지 않는다.
 	 */
@@ -69,7 +73,10 @@ public class ImageService {
 		}
 		storage.uploadedSize(ImageStorage.uploadKey(imageId))
 			.orElseThrow(() -> new ApiException(ErrorCode.UPLOAD_NOT_FOUND, "올린 파일을 찾을 수 없습니다. 다시 올려 주세요."));
-		deckImages.markProcessing(imageId, Instant.now());
+		// 같은 알림이 동시에 둘 와도 PROCESSING으로 바꾼(1행) 요청 하나만 대기열에 넣는다.
+		if (deckImages.markProcessing(imageId, Instant.now()) == 1) {
+			queue.submit(imageId);
+		}
 		return ImageView.processing(image);
 	}
 

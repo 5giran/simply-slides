@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -41,5 +42,31 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.UPLOADING
 			""")
 	int markProcessing(long id, Instant now);
+
+	// 아래 두 문장도 "PROCESSING일 때만" 바꾼다. 덱이 그 사이 지워졌거나 이미 끝난 이미지면 0행이고 아무 일도 없다.
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.imageFile = :file, i.status = com.simplyslides.image.ImageStatus.READY, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int markReady(long id, ImageFile file, Instant now);
+
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.FAILED, i.failureReason = :reason, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int markFailed(long id, @Nullable String reason, Instant now);
+
+	// 서버가 시작할 때 한 번 부른다(ImageProcessingQueue).
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.FAILED, i.failureReason = :reason, i.statusChangedAt = :now
+			where i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int failAllProcessing(String reason, Instant now);
 
 }

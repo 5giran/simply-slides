@@ -12,8 +12,9 @@ import org.springframework.util.unit.DataSize;
  * @param maxUploadSize 업로드 파일 크기 상한
  * @param maxImagesPerDeck 덱당 이미지 수 상한
  * @param uploadUrlTtl presigned 업로드 URL이 유효한 시간
+ * @param webpQuality 손실 WebP 품질(0~100)
  */
 @ConfigurationProperties("app.image")
 public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int maxImagesPerDeck,
-		Duration uploadUrlTtl) {
+		Duration uploadUrlTtl, int webpQuality) {
 }
