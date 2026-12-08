@@ -5,11 +5,12 @@
 
 export class ApiError extends Error {
 
-	constructor(status, problem = {}) {
+	constructor(status, problem = {}, retryAfter = null) {
 		super(problem.detail ?? `HTTP ${status}`);
 		this.status = status; // 0이면 서버에 닿지 못한 것
 		this.code = problem.code;
 		this.violations = problem.violations ?? [];
+		this.retryAfter = retryAfter; // Retry-After 헤더(초). 없으면 null
 	}
 
 }
@@ -40,12 +41,44 @@ async function request(method, path, { token, ifMatch, body } = {}) {
 	}
 	if (!response.ok) {
 		// 프레임워크가 만든 에러에는 본문이나 code가 없을 수 있다. 그때는 HTTP 상태만 남는다.
-		throw new ApiError(response.status, await response.json().catch(() => ({})));
+		throw new ApiError(response.status, await response.json().catch(() => ({})), retryAfterSeconds(response));
 	}
 	return {
 		data: response.status === 204 ? null : await response.json(),
 		etag: response.headers.get('ETag'),
 	};
+}
+
+// Retry-After는 초(숫자)로만 읽는다. 날짜 형식이거나 없으면 null이고, 기다릴 시간은 부르는 쪽이 정한다.
+function retryAfterSeconds(response) {
+	const value = response.headers.get('Retry-After');
+	return value !== null && /^\d+$/.test(value.trim()) ? Number(value) : null;
+}
+
+/**
+ * 파일을 저장소로 바로 올린다(presigned URL에 PUT). 서버 API가 아니라서 request()를 쓰지 않는다.
+ * - 주소는 업로드 주소 발급 응답의 uploadUrl만 쓴다.
+ * - Authorization 헤더를 붙이지 않는다. 편집 토큰이 저장소로 나가면 안 되고, 주소의 서명이 곧 권한이다.
+ * - Content-Type과 본문 크기는 발급을 요청할 때 보낸 값과 같아야 한다(다르면 저장소가 403).
+ *   그래서 발급 요청도 이 blob의 type과 size로 한다.
+ */
+export async function putFile(uploadUrl, blob) {
+	let response;
+	try {
+		response = await fetch(uploadUrl, {
+			method: 'PUT',
+			headers: { 'Content-Type': blob.type },
+			body: blob,
+			credentials: 'omit',
+			referrerPolicy: 'no-referrer',
+		});
+	}
+	catch {
+		throw new ApiError(0);
+	}
+	if (!response.ok) {
+		throw new ApiError(response.status, { code: 'UPLOAD_REJECTED' });
+	}
 }
 
 /** 덱 만들기. 응답의 편집 토큰·공유 토큰 원문은 이때 한 번만 온다. */
@@ -68,6 +101,11 @@ export function editApi(token) {
 		replaceSlide: (etag, slideId, slide) => request('PUT', `/api/deck/slides/${slideId}`, { token, ifMatch: etag, body: slide }),
 		deleteSlide: (etag, slideId) => request('DELETE', `/api/deck/slides/${slideId}`, { token, ifMatch: etag }),
 		moveSlide: (etag, slideId, position) => request('PUT', `/api/deck/slides/${slideId}/position`, { token, ifMatch: etag, body: { position } }),
+		// 이미지. 이미지 처리는 덱 버전을 올리지 않으므로 If-Match가 없다.
+		listImages: () => request('GET', '/api/deck/images', { token }),
+		createImageUpload: (contentType, size) => request('POST', '/api/deck/images/uploads', { token, body: { contentType, size } }),
+		completeImageUpload: (imageId) => request('POST', `/api/deck/images/${imageId}/complete`, { token }),
+		getImage: (imageId) => request('GET', `/api/deck/images/${imageId}`, { token }),
 	};
 }
 
@@ -77,7 +115,14 @@ const MESSAGES = {
 	LAYOUT_RULE_VIOLATION: '이 레이아웃에서 꼭 필요한 칸이 비어 있어요.',
 	TEAM_MEMBER_LIMIT: '구성원은 한 장에 6명까지예요.',
 	COVER_SLIDE_LOCKED: '앞표지와 뒷표지는 옮기거나 지울 수 없어요.',
-	DECK_LIMIT_EXCEEDED: '슬라이드는 덱 하나에 100장까지예요.',
+	DECK_LIMIT_EXCEEDED: '덱 하나에 슬라이드는 100장, 사진은 300장까지예요.',
+	INVALID_IMAGE_REFERENCE: '이 발표자료에 없는 사진이에요. 사진을 다시 골라 주세요.',
+	INVALID_CROP: '사진의 보일 위치를 저장하지 못했어요. 다시 골라 주세요.',
+	FILE_TOO_LARGE: '20MB보다 큰 사진은 올릴 수 없어요. 크기를 줄여서 다시 올려 주세요.',
+	UNSUPPORTED_MEDIA_TYPE: 'JPEG, PNG, WebP 사진만 올릴 수 있어요.',
+	UPLOAD_NOT_FOUND: '사진이 올라가지 않았어요. 다시 올려 주세요.',
+	UPLOAD_REJECTED: '사진을 올리지 못했어요. 다시 올려 주세요.',
+	QUEUE_FULL: '지금 처리할 사진이 많아요. 잠시 뒤에 다시 올려 주세요.',
 	INVALID_TOKEN: '이 편집 링크는 쓸 수 없어요.',
 	NOT_FOUND: '찾을 수 없어요. 이미 지워졌을 수 있어요.',
 	VERSION_CONFLICT: '다른 곳에서 수정되어 최신 내용으로 다시 불러왔어요. 방금 고친 내용은 저장되지 않았어요.',
