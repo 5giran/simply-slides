@@ -179,5 +179,5 @@ function validCrop(crop) {
 
 function round(value, digits) {
 	const unit = 10 ** digits;
-	return Math.round(value * unit) / unit;
+	return Math.round(value * unit) / unit + 0; // + 0: -0을 0으로
 }

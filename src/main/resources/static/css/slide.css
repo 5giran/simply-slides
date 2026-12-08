@@ -68,9 +68,55 @@
 	text-wrap: balance;
 }
 
-/* 빈 이미지 칸 */
+/* ── 이미지 칸 ──
+   칸의 자리와 크기는 아래 레이아웃별 규칙이 정한다(표지·사진 꽉 16:9, 사진+글 8:9, 구성원 1:1).
+   이 비율은 js/image-fit.js의 SLOT_RATIOS와 같아야 한다. 칸의 크기가 이미지와 무관하므로,
+   이미지가 늦게 오거나 오지 않아도 다른 것이 밀리지 않는다. */
 .slide .image-slot {
+	position: relative;
+	overflow: hidden; /* 채우기에서 칸 밖으로 나간 부분을 잘라낸다 */
 	background: var(--slide-blank);
+}
+
+/* 사진이 있는 칸은 회색을 걷는다. 전체 보이기의 여백은 슬라이드 바탕색이 된다. */
+.slide .image-slot--filled {
+	background: none;
+}
+
+/* 이미지 상자: 칸 안에서의 자리와 크기를 칸에 대한 비율 네 개로 받는다(js/image-fit.js imageBox).
+   값은 요소마다 달라서 CSS 변수로 온다(js/dom.js의 cssVars 통로). 변수가 없으면 칸에 꽉 찬다. */
+.slide .image-slot__img {
+	position: absolute;
+	left: calc(var(--image-x, 0) * 100%);
+	top: calc(var(--image-y, 0) * 100%);
+	width: calc(var(--image-width, 1) * 100%);
+	height: calc(var(--image-height, 1) * 100%);
+	max-width: none;
+	/* 상자의 비율은 이미지와 같게 계산되어 온다. 가로세로를 모르는 이미지만 여기서 잘려 맞춰진다. */
+	object-fit: cover;
+	/* 파일이 오기 전에는 서버가 준 대표 색이 이 자리에 보인다. */
+	background-color: var(--image-color, var(--slide-blank));
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+/* 다 받은 뒤에는 색을 걷는다(투명한 곳이 있는 이미지 뒤로 비치지 않게). */
+.slide .image-slot__img.is-loaded {
+	background-color: transparent;
+}
+
+/* 편집 모드에서 사진이 보이지 않는 칸의 안내 */
+.slide .image-slot__hint {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 1cqi;
+	color: var(--slide-sub);
+	font-size: 2.2cqi;
+	font-weight: 500;
+	text-align: center;
 }
 
 /* 편집 모드에서만 보이는 것: 빈 선택 칸의 자리 안내, 추가 버튼 */

@@ -18,6 +18,7 @@ export function h(tag, attrs = {}, children = []) {
  * - 문자열 → 텍스트 노드
  * - on으로 시작하는 속성 → 함수만 받아 이벤트로 건다(문자열이면 인라인 스크립트라서 거부)
  * - style 속성 → 거부(인라인 스타일을 막는 CSP에서도 그대로 동작하게 class만 쓴다)
+ * - cssVars → 아래 허용 목록에 든 CSS 변수만, 값을 검사한 뒤 넣는다
  */
 export function toDom(node, doc = document) {
 	if (typeof node === 'string') {
@@ -37,6 +38,9 @@ export function toDom(node, doc = document) {
 		else if (name === 'style') {
 			throw new Error('style 속성은 쓰지 않습니다. class를 쓰세요.');
 		}
+		else if (name === 'cssVars') {
+			setCssVariables(element, value);
+		}
 		else if (name === 'value') {
 			element.value = value;
 		}
@@ -46,6 +50,32 @@ export function toDom(node, doc = document) {
 	}
 	element.append(...node.children.map((child) => toDom(child, doc)));
 	return element;
+}
+
+// 요소마다 값이 달라서 class로 적을 수 없는 모양(이미지의 대표 색, 칸 안에서 이미지가 놓일 자리)을 넣는 유일한 통로.
+// - 이름은 이 목록에 든 CSS 변수만 받는다. 변수를 어디에 쓸지는 CSS 파일이 정하므로, 값이 닿는 속성이 정해져 있다.
+// - 값은 색(#rrggbb)이나 숫자만 받는다. url()이나 다른 선언을 끼워 넣을 수 없다.
+// - style 속성 문자열이 아니라 CSSOM(style.setProperty)으로 넣는다. 인라인 스타일을 막는 CSP(style-src)는
+//   style 속성과 <style>을 막고, 스크립트가 CSSOM으로 넣는 값은 막지 않는다.
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+const CSS_VARIABLES = {
+	'--image-color': (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
+	'--image-x': isNumber,
+	'--image-y': isNumber,
+	'--image-width': isNumber,
+	'--image-height': isNumber,
+};
+
+function setCssVariables(element, variables) {
+	for (const [name, value] of Object.entries(variables)) {
+		if (!Object.hasOwn(CSS_VARIABLES, name)) {
+			throw new Error(`허용하지 않는 CSS 변수: ${name}`);
+		}
+		if (!CSS_VARIABLES[name](value)) {
+			throw new Error(`CSS 변수 ${name}에 넣을 수 없는 값입니다.`);
+		}
+		element.style.setProperty(name, String(value));
+	}
 }
 
 /** container의 내용을 이 트리로 통째로 바꾼다. */
