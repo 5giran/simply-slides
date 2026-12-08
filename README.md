@@ -25,6 +25,8 @@ curl localhost:8080/actuator/health
 docker compose down             # 데이터(volume)는 남는다. 지우려면 down -v
 ```
 
+이미지 저장소는 로컬에서 MinIO다. 브라우저가 MinIO에 파일을 직접 올리므로 MinIO 포트(9000)를 이 컴퓨터에서만 접속되게 연다(`127.0.0.1`). 버킷은 앱이 시작할 때 만든다(`STORAGE_CREATE_BUCKETS=true`, 로컬 전용).
+
 `.env`의 MySQL 비밀번호는 volume을 처음 만들 때만 적용된다. 나중에 바꾸려면 `docker compose down -v`로 volume을 지우고 다시 띄운다.
 
 ## 운영 서버
@@ -52,6 +54,18 @@ less setup.sh && sudo bash setup.sh
 # 출력되는 "남은 일"을 한다: /opt/simply-slides/.env와 backup.env 채우기(권한 600), certs/에 Cloudflare 원본 인증서
 sudo -u deploy /opt/simply-slides/repo/deploy/server/deploy.sh   # 첫 배포. 이후는 타이머가 한다
 ```
+
+### 이미지 저장소(R2) 준비 (처음 한 번)
+앱은 버킷을 만들지 않는다(운영에서 `STORAGE_CREATE_BUCKETS`는 꺼져 있다). 아래를 Cloudflare에서 만들고 값을 `/opt/simply-slides/.env`에 넣는다. 변수 이름과 설명은 [env.prod.example](deploy/server/env.prod.example)에 있다.
+
+| 만들 것 | 설정 |
+|---|---|
+| 비공개 버킷 | 공개 설정 없음. CORS: 서비스 주소(Origin)에서 `PUT`, 헤더 `Content-Type` 허용. 수명 주기 규칙: `uploads/` 접두어는 1일 뒤 삭제(올리다 만 파일 정리) |
+| 공개 버킷 | 커스텀 도메인 연결. 이 주소가 `IMAGE_PUBLIC_BASE_URL`이다 |
+| R2 API 토큰 | 위 두 버킷에만 객체 읽기·쓰기. 백업 토큰과 따로 만든다 |
+
+- CORS가 필요한 이유: 브라우저가 서비스 주소에서 받은 화면으로 R2 주소에 직접 `PUT`한다. 주소가 달라서 R2가 허락해야 한다. 공개 버킷은 `<img>`로만 읽으므로 CORS가 필요 없다.
+- 새 환경 변수가 `.env`에 없으면 compose가 시작 전에 멈춰서(`${변수:?}`) 배포가 실패한다. 실패한 커밋은 자동으로 다시 시도하지 않으므로, 값을 먼저 넣은 뒤에 이 변경을 배포한다.
 
 ### 배포와 되돌리기
 
@@ -204,7 +218,8 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - MySQL과 Redis는 `@ServiceConnection`으로 연결 정보를 자동 주입한다. 접속 주소를 테스트 설정 파일에 적지 않는다.
 - Gotenberg는 Testcontainers 전용 모듈이 없어 `GenericContainer`로 띄우고 `/health`가 200이 될 때까지 기다린다.
 - 테스트가 쓰는 이미지 태그는 `TestcontainersConfiguration` 한 곳에서만 고정한다(`latest` 금지). `compose.yaml`도 같은 태그를 쓴다.
-- MinIO와 Gotenberg의 접속 설정(프로퍼티 이름, 클라이언트 빈)은 아직 만들지 않았다. 쓰는 기능(#8 업로드, #14 PDF)에서 정한다.
+- MinIO는 `@ServiceConnection`이 지원하지 않아서, 컨테이너 주소를 `app.storage.*` 프로퍼티로 넣어 주는 빈(`DynamicPropertyRegistrar`)을 같은 파일에 둔다. 앱은 운영과 같은 S3 클라이언트 코드로 MinIO에 붙는다.
+- Gotenberg의 접속 설정(프로퍼티 이름, 클라이언트 빈)은 아직 만들지 않았다. 쓰는 기능(#14 PDF)에서 정한다.
 
 ### 에러 응답: 봉투 없이, Problem Details + `code`
 - 성공은 리소스 JSON을 그대로, 에러는 RFC 9457 Problem Details(`application/problem+json`)에 `code`를 더해 내린다. 모든 예외를 [GlobalExceptionHandler](src/main/java/com/simplyslides/common/error/GlobalExceptionHandler.java) 한 곳에서 바꾼다.
@@ -300,6 +315,61 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 틀린 공유 토큰은 401이 아니라 404다. 응답에 편집 토큰, 해시, 덱 버전은 없다.
 - 쿼리 수는 아래 "성능 측정"에 있다.
 
+### 이미지 업로드: 파일은 API 서버를 거치지 않는다 (#8)
+- 흐름: `POST /api/deck/images/uploads`(`{contentType, size}`) → 201 `{id, uploadUrl, expiresAt}` → 브라우저가 `uploadUrl`에 `PUT`(같은 `Content-Type`) → `POST /api/deck/images/{id}/complete` → 202 → `GET /api/deck/images/{id}`로 READY나 FAILED가 될 때까지 조회.
+- 왜: 20MB 파일을 앱이 받아서 다시 저장소로 보내면 업로드 하나가 요청 스레드와 메모리를 몇 초씩 잡는다. 서명된 주소(presigned URL)를 내주면 앱은 짧은 요청 두 개만 처리한다.
+- 주소 하나가 허락하는 것은 좁다([ImageStorage](src/main/java/com/simplyslides/image/ImageStorage.java)): 이 덱 이미지 자리(`uploads/{id}`) 하나에, 요청한 형식과 정확히 그 크기로, 5분 안에 `PUT`. `Content-Type`과 `Content-Length`가 서명에 들어 있어서 다른 형식이나 다른 크기로 보내면 저장소가 403으로 거절한다. 20MB 상한을 저장소가 지킨다.
+- 완료 알림을 따로 받는 이유: 저장소는 업로드가 끝난 것을 앱에 알려 주지 않는다. 앱은 알림을 받으면 파일이 정말 있는지 저장소에 확인(HEAD)하고, 없으면 409 `UPLOAD_NOT_FOUND`다.
+- 요청할 때 받은 형식은 믿지 않는다. 처리할 때 파일 앞부분(매직 바이트)으로 다시 본다. GIF와 SVG는 발급 단계에서 415다.
+- 감수한 것
+  - 화면이 요청을 세 번 보내야 하고, 주소만 받고 올리지 않은 UPLOADING 행이 남는다. 덱당 300장 상한은 이 행들도 센다. 남은 행을 치우는 작업은 아직 없다.
+  - 덱당 이미지 수는 세고 나서 넣는다. 동시에 여러 요청이 오면 상한을 몇 장 넘을 수 있다. 요청 횟수 제한(#13)이 그 폭을 묶는다.
+
+### 이미지 저장소: 버킷 둘 (#8)
+- 비공개 버킷: `uploads/{덱 이미지 ID}`(방금 올라온 파일, 처리 뒤 지운다)와 `originals/{내용 해시}`(보관하는 원본). 공개 버킷: `{내용 해시}/{가로}.webp`.
+- 왜 버킷을 나눴나: R2의 공개 설정은 버킷 단위다. 접두어로만 나누면 원본까지 공개된다. 원본에는 위치 정보(EXIF) 같은 것이 그대로 들어 있어서 밖에 내놓지 않는다. 크기별 WebP는 새로 인코딩한 파일이라 그런 정보가 없다.
+- 공개 파일의 이름에 내용 해시가 들어 있고, 올릴 때 `Cache-Control: public, max-age=31536000, immutable`을 함께 저장한다. 내용이 바뀌면 이름이 바뀌므로 브라우저와 CDN이 영원히 캐시해도 된다.
+- 접속 정보는 환경 변수로만 받는다(`STORAGE_*`, `IMAGE_PUBLIC_BASE_URL`). 코드는 S3 API만 쓰므로 로컬·테스트의 MinIO와 운영의 R2가 같은 코드로 돈다. 서명된 주소를 만들 때 쓰는 주소(`STORAGE_PRESIGN_ENDPOINT`)만 따로 둘 수 있다. 로컬에서 앱은 `minio:9000`으로 붙지만 브라우저는 `localhost:9000`으로 올려야 하기 때문이다.
+- 원본을 보관할 때는 `uploads/{id}`를 `originals/{해시}`로 저장소 안에서 복사한다(앱이 다시 올리지 않는다). 복사 조건에 내려받을 때의 ETag를 걸어서, 해시를 계산한 뒤 누가 같은 자리에 다른 파일을 올렸으면 복사가 실패한다.
+
+### 이미지 처리: 상한 안에서만 돈다 (#9)
+- 완료 알림은 덱 이미지를 PROCESSING으로 바꾸고 대기열에 넣은 뒤 바로 202를 돌려준다. 처리는 요청과 별개의 스레드에서 돈다([ImageProcessingQueue](src/main/java/com/simplyslides/image/ImageProcessingQueue.java), [ImageProcessor](src/main/java/com/simplyslides/image/ImageProcessor.java)).
+- 대기열: JDK `ThreadPoolExecutor`(스레드 2, `ArrayBlockingQueue` 50). 값은 [application.properties](src/main/resources/application.properties)의 `app.image.processing.*`에 있다.
+  - 왜 메시지 큐(Redis, Kafka)가 아닌가: 서버가 한 대이고 처리가 몇 초다. 프로세스 안의 대기열이면 설치하고 지켜볼 것이 늘지 않는다.
+  - 감수한 것: 대기열이 메모리에 있어서 서버가 내려가면 기다리던 일이 사라진다(아래 "다시 시작"). 서버를 늘리면 동시 실행 2가 서버마다 따로 적용된다.
+- 가득 차면: 받지 않는다. 상태를 UPLOADING으로 되돌리고 503 `QUEUE_FULL`과 `Retry-After: 5`를 돌려준다. 올린 파일은 그대로라서 화면은 같은 완료 알림만 다시 보내면 된다.
+  - 대안은 DB에 PROCESSING으로 쌓아 두고 나중에 꺼내는 것이다. 요청은 실패하지 않지만 대기 시간에 상한이 없어지고, 쌓인 행을 꺼내는 작업이 따로 필요하다.
+- 완료 알림을 여러 번 보내도 한 번만 처리한다. `UPDATE ... WHERE status = 'UPLOADING'`이 1행을 바꾼 요청만 대기열에 넣는다. 이미 넘어간 이미지에 온 알림은 지금 상태를 돌려준다.
+- 시간 상한 30초: 처리 스레드는 실제 작업을 다른 스레드에 맡기고 `Future.get(30초)`로 기다린다. 넘으면 `cancel(true)`로 인터럽트하고 FAILED(`PROCESSING_TIMEOUT`)로 바꾼다. 인터럽트되면 cwebp 프로세스가 끝나고 저장소 호출이 끊긴다.
+  - 감수한 것: 자바 코드로 도는 디코딩은 인터럽트로 멈추지 않는다. 그 스레드는 디코딩을 마친 뒤에야 끝나므로 잠깐 세 장이 함께 돌 수 있다. 픽셀 수 상한과 디코딩 예산이 그 시간을 몇 초로 묶는다. 늦게 끝난 작업이 상태를 바꾸려 해도 `WHERE status = 'PROCESSING'` 조건 때문에 FAILED는 그대로다.
+- 트랜잭션: 처리 전체를 트랜잭션으로 묶지 않는다. 내려받기·디코딩·올리기가 도는 몇 초 동안 DB 커넥션을 잡지 않으려고, 짧은 문장을 하나씩 보낸다. 대신 순서로 정합성을 지킨다: 저장소에 파일을 다 올린 뒤 파일 행을 넣고, 마지막에 READY로 바꾼다. 중간에 죽으면 저장소에 주인 없는 파일만 남고, READY인 이미지는 항상 파일이 있다.
+- 다시 시작: 서버가 시작할 때 PROCESSING으로 남은 덱 이미지를 모두 FAILED(`PROCESSING_TIMEOUT`)로 바꾼다. 사용자는 실패를 보고 다시 올린다.
+  - 대안은 남은 것을 다시 대기열에 넣는 것이다. 그러려면 올린 파일을 처리 뒤에도 남겨야 하고, 서버를 죽인 바로 그 파일을 다시 처리해 또 죽는 경우를 막아야 한다. 배포 때 몇 장이 실패하는 쪽을 골랐다.
+  - 서버가 두 대 이상이면 이 문장은 다른 서버가 처리 중인 것까지 실패로 바꾼다. 그때는 처리 시작 시각 기준으로 바꿔야 한다.
+- 파일 탓이 아닌 실패(저장소 장애 등)는 이유 없이 FAILED로 두고 원인은 로그에 남긴다.
+
+### 이미지 처리: 디코딩 전에 거르고, 디코딩 메모리에 예산을 둔다 (#9)
+- 압축된 이미지는 파일 크기로 메모리 사용량을 알 수 없다. 1MB짜리 PNG가 풀면 4억 픽셀일 수 있다(압축 폭탄).
+- 픽셀 수 상한: 디코딩하기 전에 파일 헤더에서 가로세로만 읽어([ImageHeader](src/main/java/com/simplyslides/image/ImageHeader.java)) 5,000만 픽셀을 넘으면 FAILED(`PIXEL_LIMIT_EXCEEDED`)다. 20000x20000 PNG를 검사하는 동안 힙을 10MB 넘게 쓰지 않는 것을 테스트가 확인한다.
+- 디코딩 예산: 상한 안의 이미지도 통째로 풀면 크다(48MP JPEG 한 장이 144MB). 한 장을 풀 때 쓰는 메모리를 64MB로 묶는다([ImageConverter](src/main/java/com/simplyslides/image/ImageConverter.java), `app.image.decode-budget`).
+  - 예산을 넘는 JPEG·PNG는 가로세로 n칸마다 한 픽셀만 읽는다. 디코더가 한 줄씩 풀면서 건너뛰므로 원본 전체가 메모리에 올라오지 않는다. 가장 큰 결과물이 가로 1920이라서 48MP를 절반 크기(12MP)로 읽어도 남는다.
+  - 64MB인 이유: 동시 2장이면 128MB로 힙(512MB)의 1/4이다. 화면이 줄여서 올린 파일(긴 변 2048px, 약 400만 픽셀)은 예산에 걸리지 않아 그대로 읽는다.
+  - WebP는 scrimage가 외부 프로세스(dwebp)로 통째로 풀어서 건너뛰며 읽을 수 없다. 예산을 넘는 WebP(약 560만 픽셀 초과)는 풀지 않고 `PIXEL_LIMIT_EXCEEDED`로 거부한다. JPEG·PNG보다 상한이 낮다.
+- 감수한 것
+  - 예산을 넘는 원본은 줄여 읽은 픽셀로 결과를 만든다. 건너뛰며 읽기는 평균을 내지 않아서, 줄이는 비율이 큰 이미지는 가는 선이 거칠어질 수 있다.
+  - 세로로 아주 긴 이미지처럼 줄여 읽은 가로가 1920보다 작아지면 그 크기는 조금 늘려서 만든다.
+  - 저장하는 가로세로는 헤더의 원본 값이다. 회전 정보(EXIF)는 직접 읽어 반영한다.
+- WebP 품질은 80이다. 임시 값이다. cwebp의 기본값(75)보다 한 단계 높게 잡았고, [성능 측정 계획](docs/perf-plan.md) 1번(표본 40장의 SSIM)으로 정한다.
+
+### 중복 처리: 잠그지 않고 유니크 키로 정리한다 (#10)
+- 내려받은 파일의 SHA-256으로 `image_file`을 먼저 찾는다. 있으면 변환도 저장도 하지 않고 그 파일을 덱 이미지에 잇는다.
+- 같은 파일이 동시에 처음 처리되면 둘 다 변환한다. 저장소에는 같은 이름에 같은 내용이 덮이고, 파일 행은 `UNIQUE(content_hash)` 때문에 한쪽만 들어간다. 진 쪽은 예외를 받아 이긴 쪽의 행을 읽어서 쓴다.
+  - 대안은 해시별 잠금(Redis나 `SELECT ... FOR UPDATE`)으로 한쪽을 기다리게 하는 것이다. 변환은 한 번으로 줄지만, 몇 초짜리 잠금의 만료와 해제를 관리해야 하고 DB 잠금이면 변환 내내 커넥션을 잡는다. 같은 사진이 같은 순간에 처음 올라오는 일은 드물어서 변환 한 번을 더 쓰는 쪽을 골랐다.
+- 같은 덱에 같은 사진을 다시 올리면 READY로 바꾸는 문장이 `UNIQUE(deck_id, image_file_id)`에 걸린다. 새 덱 이미지 행을 지우고 먼저 있던 행을 쓴다. 화면은 새 ID로 상태를 묻고 있으므로 "새 ID → 먼저 있던 ID"를 Redis에 1시간 기억해 두고([MergedImages](src/main/java/com/simplyslides/image/MergedImages.java)), 새 ID로 조회하면 먼저 있던 이미지를 돌려준다. 응답의 `id`가 요청한 ID와 다르고, 화면은 응답의 `id`를 슬라이드에 쓴다.
+  - Redis인 이유: 화면이 결과를 기다리는 동안만 필요한 값이다. 컬럼을 늘리면 지워야 할 행이 영원히 남는다.
+  - 감수한 것: Redis에서 값이 사라지면(재시작, 1시간 경과) 새 ID 조회는 404다. 화면은 실패로 보여 주고, 사진은 이미 목록에 있다.
+- 확인: [ImageDedupeTests](src/test/java/com/simplyslides/image/ImageDedupeTests.java). 동시 처리 테스트는 두 처리가 모두 변환에 들어온 뒤에야 진행시켜서, 파일 행 삽입이 반드시 한 번 충돌하게 한다.
+
 ### 화면: 프레임워크 없이, 그리기는 순수 함수 하나 (#15 #16)
 - 화면은 정적 파일([static/](src/main/resources/static))과 REST API만 쓴다. 서버 템플릿, 번들러, 빌드 단계가 없다. 서버는 확장자 없는 화면 주소(`/e`, `/p/{shareToken}`)를 HTML 파일로 넘겨 줄 뿐이다([WebConfig](src/main/java/com/simplyslides/common/config/WebConfig.java)).
 - 슬라이드 그리기는 [slide-render.js](src/main/resources/static/js/slide-render.js)의 `slideTree(슬라이드 데이터)` 하나다. 편집, 전체보기 썸네일, 레이아웃 고르기의 미리보기, 재생, 공유 보기가 모두 이 함수를 쓴다.
@@ -340,7 +410,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 감수한 것: 빌드에 Node가 필요해진다. 누르기·길게 누르기·스와이프처럼 브라우저에서만 일어나는 것은 자동 테스트가 없고 손으로 확인했다.
 
 ### compose: 호스트 포트는 app만 연다
-- [compose.yaml](compose.yaml)에서 `ports`가 있는 서비스는 app 하나다. 운영([compose.prod.yaml](deploy/compose.prod.yaml))에서는 app의 포트도 닫고 nginx 443만 연다. MySQL, Redis, MinIO, Gotenberg는 compose 내부 네트워크에서 서비스 이름으로만 접근된다.
+- [compose.yaml](compose.yaml)에서 바깥으로 여는 포트는 app 하나다. MinIO는 로컬에서 브라우저가 파일을 직접 올려야 해서 `127.0.0.1`에만 연다(같은 컴퓨터에서만 접속된다). 운영([compose.prod.yaml](deploy/compose.prod.yaml))에서는 app의 포트도 닫고 nginx 443만 연다. 운영의 이미지 저장소는 R2라서 MinIO에는 요청이 가지 않는다. MySQL, Redis, Gotenberg는 compose 내부 네트워크에서 서비스 이름으로만 접근된다.
 - 왜: Gotenberg는 받은 주소를 그대로 여는 브라우저라서 바깥에 열리면 내부망을 들여다보는 통로(SSRF)가 된다. DB와 Redis도 앱 말고는 접속할 이유가 없다.
 - 앱은 `healthcheck` + `depends_on: service_healthy`로 MySQL과 Redis가 준비된 뒤에 시작한다. MySQL은 `127.0.0.1`(TCP)로 확인한다. 첫 실행 때 초기화용 임시 서버는 소켓만 열어서, 소켓으로 확인하면 준비 전에 통과하기 때문이다.
 - 접속 정보와 비밀번호는 `.env` → 환경 변수로만 들어온다. `application.properties`와 `compose.yaml`에는 적지 않는다.
@@ -433,6 +503,32 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 
 측정 계획은 [perf-plan.md](docs/perf-plan.md)에 있다. 번호는 그 문서의 번호다.
 
+### 3. 큰 이미지 동시 처리: 메모리와 안정성
+1. 무엇을 바꿨나: 두 단계다. (가) 픽셀 수 사전 검사, 동시 실행 2·대기열 50, 타임아웃 30초(커밋 `perf: 이미지 처리에 상한을 둠`). (나) 디코딩 메모리 예산 64MB(커밋 `perf: 디코딩 메모리에 예산을 둠`). (가)만으로는 부족하다는 것이 측정에서 나와서 (나)를 더했다.
+2. 조건: 앱 컨테이너 메모리 1g, 힙 512m, CPU 2개. 6000x8000(48MP) JPEG 20장(장당 약 8MB)과 20000x20000 PNG 1장(1.2MB)을 미리 올려 두고 완료 알림 21개를 한꺼번에 보낸다. 처리하는 동안 `GET /api/deck`을 0.1초마다 부른다. 앱을 새로 띄우고 작은 이미지 한 장으로 예열한 뒤 3번씩 쟀다. 도구와 방법은 [perf/image-load](perf/image-load)에 있다. 맥(arm64) Docker Desktop에서 쟀고 저장소는 MinIO다.
+3. 수치 (3회의 범위)
+
+   | | 개선 전 | (가) 상한 | (가) + (나) 디코딩 예산 |
+   |---|---|---|---|
+   | 압축 폭탄 PNG | PROCESSING에 멈춤 | FAILED(`PIXEL_LIMIT_EXCEEDED`) | FAILED(`PIXEL_LIMIT_EXCEEDED`) |
+   | 48MP JPEG 20장 | READY 1~2장, 나머지는 PROCESSING에 멈춤 | READY 4~10장, FAILED 10~16장 | READY 20장 |
+   | 모두 끝나는 데 걸린 시간 | 끝나지 않음 | 9.9~17.7초 | 15.0~15.1초 |
+   | `OutOfMemoryError` | 19~20건 | 10~16건 | 0건 |
+   | 최대 힙 사용량 (GC 직후) | 440~468MB | 472~477MB | 327~337MB |
+   | GC 멈춤 합계 (최대) | 2.2~2.3초 (154ms) | 2.7~3.8초 (113ms) | 0.9초 (83ms) |
+   | 덱 조회 p95 | 22~23ms | 53~106ms | 18~35ms |
+   | 덱 조회 최대 | 683~2656ms | 184~234ms | 39~81ms |
+   | 컨테이너 최대 메모리 | 852~926MiB | 851~875MiB | 853~870MiB |
+
+4. 해석
+   - 개선 전: 21장이 한꺼번에 디코딩을 시작해 거의 전부 `OutOfMemoryError`로 죽었다. 죽은 이미지는 PROCESSING에 남아 화면이 끝없이 기다린다. 프로세스는 죽지 않았고 덱 조회도 실패하지 않았지만, 메모리가 바닥난 처음 몇 초 동안 응답이 최대 2.7초까지 늘었다. p95가 낮은 것은 그 뒤 60초 동안 서버가 아무 일도 하지 않았기 때문이다.
+   - (가) 상한: 압축 폭탄은 헤더에서 걸러지고, 모든 이미지가 끝난 상태(READY나 FAILED)가 된다. 그러나 48MP 두 장을 동시에 통째로 풀면 힙 512MB가 모자라서 절반 넘게 실패했다. 동시 실행 수는 "몇 장"을 묶을 뿐 "몇 바이트"를 묶지 않는다.
+   - (나) 디코딩 예산: 20장이 모두 READY가 되고 OOM이 없다. 살아 있는 힙이 최대 337MB(상한의 66%)에 머물고, GC 멈춤 합계가 (가)의 1/3 이하다. 처리 중에도 덱 조회 p95가 35ms 이하다.
+   - 남은 한계
+     - 컨테이너 최대 메모리는 세 경우 모두 850~930MiB로 상한(1g)에 가깝다. JVM은 한 번 넓힌 힙을 잘 돌려주지 않고, 힙 밖 메모리와 cwebp 프로세스가 더해진다. 컨테이너 OOM은 없었지만 여유가 150MiB쯤이라서 서버에서 다시 잰다.
+     - 서버(Lightsail, amd64)가 아니라 개발용 컴퓨터에서 쟀다. 시간 값은 서버에서 더 길 것이다. 최대 힙 그래프는 그리지 않았고 GC 로그의 수치만 남겼다.
+     - 계획의 1번(WebP 품질)과 2번(용량 전후)은 실제 사진 표본이 필요해서 아직 재지 않았다.
+
 ### 4. 덱 조회 쿼리 수 (N+1)
 1. 무엇을 바꿨나: 이미지를 슬라이드마다 읽던 것을 덱 기준으로 한 번에 읽게 했다. 덱 이미지와 파일을 조인한 쿼리 하나로 가져와 메모리에서 슬라이드와 맞춘다([DeckReader](src/main/java/com/simplyslides/deck/DeckReader.java), 커밋 `perf: 덱 조회 쿼리 수를 슬라이드 수와 무관하게 3개로 고정`).
 2. 조건: 슬라이드 10 / 50 / 100장 덱. 구성원 페이지 1장(6명, 사진 포함), 나머지 슬라이드의 절반에 서로 다른 사진 한 장씩. 요청 하나가 실행한 SQL 문장 수를 Hibernate 통계로 센다([DeckQueryCountTests](src/test/java/com/simplyslides/deck/DeckQueryCountTests.java)). Testcontainers MySQL 8.4.
@@ -467,4 +563,5 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 직접 판단한 것: WebP 라이브러리, MinIO 대체 이미지, 첫 마이그레이션 내용, 패키지 이름.
 - 배포·운영에서 맡긴 것: 운영 compose·nginx·배포·백업 스크립트 작성, 로컬 레지스트리로 배포 스크립트 시나리오 시험(교체, 실패 시 되돌림), 빈 volume 복구 연습, 서버 준비 스크립트를 systemd 컨테이너에서 두 번 실행해 결과가 같은지 확인.
 - #5·#6·#7·#11에서 맡긴 것: 스키마, 구현, 완료 조건 문장별 테스트, 쿼리 수 측정(개선 전 구현을 먼저 만들어 재고 고쳤다). 검증은 `./gradlew build`와 동시 요청 테스트로 했다.
+- #8·#9·#10에서 맡긴 것: 업로드·처리·중복 처리 구현과 완료 조건 문장별 테스트, 부하 도구 작성과 측정(상한 없는 구현을 먼저 만들어 재고, 상한을 넣고 다시 쟀다). 상한만 넣은 측정에서 절반이 여전히 실패해 디코딩 예산을 더한 것, 측정 스크립트가 "GC 직전" 힙을 재고 있어 지표를 "GC 직후"로 바꾼 것도 이 과정에서 나왔다. 직접 판단할 것: 버킷 구조, 대기열이 찼을 때의 동작, 다시 시작할 때 남은 이미지의 처리, WebP 입력의 낮은 상한.
 - #15·#16에서 맡긴 것: 화면 전체(정적 파일), 순수 함수 테스트, Chrome DevTools의 휴대폰 크기 화면에서 한 동작 확인(412 뒤 다시 읽기, 글자가 HTML로 해석되지 않는지, 가로·세로 재생). 이미지와 PDF 화면은 API가 없어 응답 형식을 추측하지 않고 뺐다.
