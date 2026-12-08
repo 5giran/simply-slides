@@ -64,6 +64,7 @@ public class ImageService {
 	/**
 	 * 업로드 완료 알림. 파일이 저장소에 있으면 PROCESSING으로 바꾸고 처리 대기열에 넣는다.
 	 * 이미 넘어간 이미지에 알림이 또 오면(재전송) 아무것도 하지 않고 지금 상태를 돌려준다.
+	 * 대기열이 가득 차면 503과 Retry-After로 거절한다. 상태는 UPLOADING으로 남아서 같은 알림을 다시 보내면 된다.
 	 * 저장소 확인(HEAD)은 트랜잭션 밖에서 한다. 외부 호출을 기다리는 동안 DB 커넥션을 잡지 않는다.
 	 */
 	public ImageView complete(long deckId, long imageId) {
@@ -74,8 +75,11 @@ public class ImageService {
 		storage.uploadedSize(ImageStorage.uploadKey(imageId))
 			.orElseThrow(() -> new ApiException(ErrorCode.UPLOAD_NOT_FOUND, "올린 파일을 찾을 수 없습니다. 다시 올려 주세요."));
 		// 같은 알림이 동시에 둘 와도 PROCESSING으로 바꾼(1행) 요청 하나만 대기열에 넣는다.
-		if (deckImages.markProcessing(imageId, Instant.now()) == 1) {
-			queue.submit(imageId);
+		if (deckImages.markProcessing(imageId, Instant.now()) == 1 && !queue.submit(imageId)) {
+			// 대기열이 가득 찼다. 받지 않은 것이므로 UPLOADING으로 되돌린다. 올린 파일은 그대로라서 알림만 다시 보내면 된다.
+			deckImages.revertToUploading(imageId, Instant.now());
+			throw new ApiException(ErrorCode.QUEUE_FULL, "이미지 처리가 밀려 있습니다. 잠시 뒤 다시 시도해 주세요.",
+					properties.processing().retryAfter());
 		}
 		return ImageView.processing(image);
 	}

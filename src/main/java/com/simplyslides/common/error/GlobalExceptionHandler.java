@@ -31,13 +31,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	// 서비스 규칙 위반. 상태와 code는 ErrorCode가, detail은 예외 메시지가 정한다.
 	@ExceptionHandler(ApiException.class)
-	ProblemDetail handleApiException(ApiException ex) {
+	ResponseEntity<ProblemDetail> handleApiException(ApiException ex) {
 		ProblemDetail problem = problemDetail(ex.getErrorCode());
 		problem.setDetail(ex.getMessage());
 		if (!ex.getViolations().isEmpty()) {
 			problem.setProperty(VIOLATIONS, ex.getViolations());
 		}
-		return problem;
+		ResponseEntity.BodyBuilder response = ResponseEntity.status(ex.getErrorCode().status());
+		if (ex.getRetryAfter() != null) {
+			// 몇 초 뒤에 다시 시도하면 되는지 알려 준다(503 QUEUE_FULL, 429 RATE_LIMITED).
+			response.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfter().toSeconds()));
+		}
+		return response.body(problem);
 	}
 
 	// 예상하지 못한 예외. 메시지와 스택은 로그에만 남기고 응답에는 넣지 않는다(내부 구조 노출 방지).

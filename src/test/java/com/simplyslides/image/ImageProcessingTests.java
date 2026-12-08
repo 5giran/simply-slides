@@ -142,6 +142,33 @@ class ImageProcessingTests {
 		assertThat(JsonPath.<List<Integer>>read(image, "$.variants[*].width")).containsExactly(480, 1080);
 	}
 
+	// 파일은 수십 KB인데 헤더에 4억 픽셀이라고 적혀 있다(압축 폭탄). 풀어 보지 않고 헤더만 보고 거부한다.
+	@Test
+	void PNG_20000x20000은_디코딩_전에_거부되고_FAILED이고_이유가_PIXEL_LIMIT_EXCEEDED다() throws Exception {
+		TestDeck deck = api.createDeck();
+		byte[] bomb = TestImages.hugePng(20000, 20000);
+		assertThat(bomb.length).isLessThan(1024 * 1024);
+
+		String image = images.process(deck, bomb, "image/png");
+
+		assertThat(JsonPath.<String>read(image, "$.status")).isEqualTo("FAILED");
+		assertThat(JsonPath.<String>read(image, "$.failureReason")).isEqualTo("PIXEL_LIMIT_EXCEEDED");
+		// 파일 행도, 크기별 파일도 만들지 않았다.
+		assertThat(publicObjectExists(ImageProcessor.sha256Hex(bomb) + "/480.webp")).isFalse();
+	}
+
+	// 상한(5,000만 픽셀) 바로 아래는 받는다. 고화소 휴대폰 원본(약 48MP)이 여기에 든다.
+	@Test
+	void 픽셀_수_상한_아래인_큰_이미지는_처리한다() throws Exception {
+		TestDeck deck = api.createDeck();
+
+		String image = images.process(deck, TestImages.hugePng(7000, 7000), "image/png");
+
+		assertThat(JsonPath.<String>read(image, "$.status")).isEqualTo("READY");
+		assertThat(JsonPath.<Integer>read(image, "$.width")).isEqualTo(7000);
+		assertThat(JsonPath.<List<Integer>>read(image, "$.variants[*].width")).containsExactly(480, 1080, 1920);
+	}
+
 	@Test
 	void 확장자는_jpg인데_내용이_PDF인_파일은_FAILED이고_이유가_UNSUPPORTED_FORMAT이다() throws Exception {
 		TestDeck deck = api.createDeck();

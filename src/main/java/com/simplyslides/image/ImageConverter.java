@@ -26,14 +26,23 @@ class ImageConverter {
 
 	private final WebpWriter webpWriter;
 
+	private final long maxPixels;
+
 	ImageConverter(ImageProperties properties) {
 		this.webpWriter = WebpWriter.DEFAULT.withQ(properties.webpQuality());
+		this.maxPixels = properties.maxPixels();
 	}
 
 	Converted convert(byte[] original) {
-		ImageFormat.detect(original)
+		ImageFormat format = ImageFormat.detect(original)
 			.orElseThrow(() -> new ImageRejectedException(ImageFailureReason.UNSUPPORTED_FORMAT,
 					"JPEG, PNG, WebP가 아닌 파일"));
+		// 디코딩하기 전에 거른다. 디코딩을 시작하면 가로 x 세로만큼 메모리를 잡은 뒤라 이미 늦다.
+		ImageHeader.Size size = readHeader(format, original);
+		if (size.pixels() > maxPixels) {
+			throw new ImageRejectedException(ImageFailureReason.PIXEL_LIMIT_EXCEEDED,
+					"%dx%d는 픽셀 수 상한(%d)을 넘는다".formatted(size.width(), size.height(), maxPixels));
+		}
 		ImmutableImage image = decode(original);
 
 		Map<Integer, byte[]> variants = new LinkedHashMap<>();
@@ -46,6 +55,15 @@ class ImageConverter {
 			}
 		}
 		return new Converted(image.width, image.height, averageColor(smallest.awt()), variants);
+	}
+
+	private static ImageHeader.Size readHeader(ImageFormat format, byte[] original) {
+		try {
+			return ImageHeader.read(format, original);
+		}
+		catch (IOException | RuntimeException e) {
+			throw new ImageRejectedException(ImageFailureReason.DECODE_FAILED, "헤더를 읽을 수 없다: " + e.getMessage());
+		}
 	}
 
 	// 휴대폰 사진에 든 회전 정보(EXIF)는 불러올 때 반영된다. 결과는 눈에 보이는 방향 그대로다.

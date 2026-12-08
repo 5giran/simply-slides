@@ -43,6 +43,15 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 			""")
 	int markProcessing(long id, Instant now);
 
+	// 대기열이 차서 받지 못한 이미지를 되돌린다. 화면이 잠시 뒤 같은 완료 알림을 다시 보낼 수 있다.
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.UPLOADING, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int revertToUploading(long id, Instant now);
+
 	// 아래 두 문장도 "PROCESSING일 때만" 바꾼다. 덱이 그 사이 지워졌거나 이미 끝난 이미지면 0행이고 아무 일도 없다.
 	@Transactional
 	@Modifying

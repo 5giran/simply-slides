@@ -13,8 +13,19 @@ import org.springframework.util.unit.DataSize;
  * @param maxImagesPerDeck 덱당 이미지 수 상한
  * @param uploadUrlTtl presigned 업로드 URL이 유효한 시간
  * @param webpQuality 손실 WebP 품질(0~100)
+ * @param maxPixels 디코딩 전에 헤더로 검사하는 픽셀 수(가로 x 세로) 상한
  */
 @ConfigurationProperties("app.image")
 public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int maxImagesPerDeck,
-		Duration uploadUrlTtl, int webpQuality) {
+		Duration uploadUrlTtl, int webpQuality, long maxPixels, Processing processing) {
+
+	/**
+	 * @param concurrency 동시에 처리하는 이미지 수
+	 * @param queueCapacity 처리를 기다리는 이미지 수. 넘으면 503 QUEUE_FULL
+	 * @param timeout 이미지 하나의 처리 시간 상한. 넘으면 FAILED(PROCESSING_TIMEOUT)
+	 * @param retryAfter 대기열이 찼을 때 응답의 Retry-After
+	 */
+	public record Processing(int concurrency, int queueCapacity, Duration timeout, Duration retryAfter) {
+	}
+
 }
