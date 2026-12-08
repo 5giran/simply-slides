@@ -14,6 +14,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import com.simplyslides.image.ImageConverter.Converted;
@@ -22,9 +23,10 @@ import com.simplyslides.image.ImageStorage.Original;
 import jakarta.annotation.PreDestroy;
 
 /**
- * 덱 이미지 한 건을 처리한다: 올린 파일 내려받기 → 내용 해시 → 크기별 WebP 변환 → 저장 → READY.
+ * 덱 이미지 한 건을 처리한다: 올린 파일 내려받기 → 내용 해시 → (처음 보는 파일이면) 크기별 WebP 변환·저장 → READY.
  * 트랜잭션으로 묶지 않는다. 내려받기·디코딩·올리기가 도는 몇 초 동안 DB 커넥션을 잡고 있지 않으려고,
- * DB에는 마지막에 짧은 문장 두 개(파일 행 넣기, 덱 이미지 상태 바꾸기)만 보낸다.
+ * DB에는 짧은 문장만 하나씩 보낸다(해시로 파일 찾기, 파일 행 넣기, 덱 이미지 상태 바꾸기).
+ * 같은 파일이 동시에 처리되는 경우는 잠그지 않고 유니크 키 충돌로 정리한다.
  */
 @Component
 public class ImageProcessor {
@@ -39,6 +41,8 @@ public class ImageProcessor {
 
 	private final DeckImageRepository deckImages;
 
+	private final MergedImages mergedImages;
+
 	private final Duration timeout;
 
 	// 실제 작업이 도는 스레드. 대기열의 처리 스레드 하나가 작업 하나만 맡기므로 동시에 도는 수는 처리 스레드 수와 같다.
@@ -46,11 +50,12 @@ public class ImageProcessor {
 		.newCachedThreadPool(Thread.ofPlatform().name("image-task-", 1).factory());
 
 	ImageProcessor(ImageStorage storage, ImageConverter converter, ImageFileRepository imageFiles,
-			DeckImageRepository deckImages, ImageProperties properties) {
+			DeckImageRepository deckImages, MergedImages mergedImages, ImageProperties properties) {
 		this.storage = storage;
 		this.converter = converter;
 		this.imageFiles = imageFiles;
 		this.deckImages = deckImages;
+		this.mergedImages = mergedImages;
 		this.timeout = properties.processing().timeout();
 	}
 
@@ -91,23 +96,57 @@ public class ImageProcessor {
 	}
 
 	/**
-	 * 순서가 중요하다: 크기별 파일과 원본을 먼저 저장하고, 파일 행을 넣고, 마지막에 READY로 바꾼다.
-	 * READY인 이미지는 항상 파일이 있다. 중간에 죽으면 저장소에 주인 없는 파일만 남고(이름이 내용 해시라 다음에 그대로 덮인다) DB는 깨끗하다.
+	 * 같은 내용의 파일이 이미 있으면 변환하지 않고 그 파일을 쓴다.
+	 * 파일 행은 크기별 파일과 원본이 저장소에 다 올라간 뒤에만 생기므로, 행이 있으면 파일도 있다.
 	 */
 	void process(long deckImageId) {
 		String uploadKey = ImageStorage.uploadKey(deckImageId);
 		Original original = storage.download(uploadKey);
 		String contentHash = sha256Hex(original.bytes());
 
+		ImageFile file = imageFiles.findByContentHash(contentHash)
+			.orElseGet(() -> convertAndStore(uploadKey, original, contentHash));
+		markReady(deckImageId, file);
+	}
+
+	/**
+	 * 순서가 중요하다: 크기별 파일과 원본을 먼저 저장하고, 마지막에 파일 행을 넣는다.
+	 * 중간에 죽으면 저장소에 주인 없는 파일만 남고(이름이 내용 해시라 다음에 그대로 덮인다) DB는 깨끗하다.
+	 * 같은 파일을 두 스레드가 동시에 처음 보면 둘 다 변환한다. 저장소에는 같은 이름에 같은 내용이 덮이고,
+	 * 파일 행은 유니크 키(content_hash) 때문에 한쪽만 들어간다. 진 쪽은 이긴 쪽의 행을 읽어서 쓴다.
+	 * 잠금으로 한쪽을 기다리게 하면 변환은 한 번으로 줄지만, 드문 경우를 위해 몇 초짜리 잠금을 관리해야 한다.
+	 */
+	private ImageFile convertAndStore(String uploadKey, Original original, String contentHash) {
 		Converted converted = converter.convert(original.bytes());
 		converted.variants()
 			.forEach((width, webp) -> storage.putVariant(ImageFile.variantKey(contentHash, width), webp));
 		String originalKey = ImageStorage.originalKey(contentHash);
 		storage.keepOriginal(uploadKey, original.eTag(), originalKey);
+		try {
+			return imageFiles.saveAndFlush(new ImageFile(contentHash, originalKey, converted.width(),
+					converted.height(), converted.dominantColor(), Instant.now()));
+		}
+		catch (DataIntegrityViolationException duplicate) {
+			return imageFiles.findByContentHash(contentHash).orElseThrow(() -> duplicate);
+		}
+	}
 
-		ImageFile file = imageFiles.save(new ImageFile(contentHash, originalKey, converted.width(),
-				converted.height(), converted.dominantColor(), Instant.now()));
-		deckImages.markReady(deckImageId, file, Instant.now());
+	/**
+	 * 이 덱이 같은 파일을 이미 쓰고 있으면 유니크 키(deck_id, image_file_id)에 걸린다.
+	 * 그때는 먼저 있던 덱 이미지를 쓰게 한다: 새 ID가 어디로 합쳐졌는지 기억해 두고 새 행을 지운다.
+	 * 기억하기가 먼저다. 순서가 반대면 그 사이의 조회가 404를 받는다.
+	 */
+	private void markReady(long deckImageId, ImageFile file) {
+		try {
+			deckImages.markReady(deckImageId, file, Instant.now());
+		}
+		catch (DataIntegrityViolationException alreadyInThisDeck) {
+			DeckImage existing = deckImages.findById(deckImageId)
+				.flatMap(image -> deckImages.findByDeckIdAndImageFile(image.getDeckId(), file))
+				.orElseThrow(() -> alreadyInThisDeck);
+			mergedImages.remember(deckImageId, existing.getId());
+			deckImages.deleteProcessing(deckImageId);
+		}
 	}
 
 	static String sha256Hex(byte[] bytes) {

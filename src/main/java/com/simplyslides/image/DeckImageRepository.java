@@ -28,6 +28,9 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 	@Query("select i from DeckImage i left join fetch i.imageFile where i.id = :id and i.deckId = :deckId")
 	Optional<DeckImage> findWithFileByIdAndDeckId(long id, long deckId);
 
+	// 이 덱이 이 파일을 이미 쓰고 있는가(uk_deck_image_deck_file). 같은 덱에 같은 사진을 다시 올렸을 때 먼저 있던 행을 찾는다.
+	Optional<DeckImage> findByDeckIdAndImageFile(Long deckId, ImageFile imageFile);
+
 	// 덱당 이미지 수 상한을 볼 때 쓴다. 상태와 무관하게 센다(idx_deck_image_deck_status의 앞 칸).
 	long countByDeckId(Long deckId);
 
@@ -53,6 +56,7 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 	int revertToUploading(long id, Instant now);
 
 	// 아래 두 문장도 "PROCESSING일 때만" 바꾼다. 덱이 그 사이 지워졌거나 이미 끝난 이미지면 0행이고 아무 일도 없다.
+	// 이 덱이 같은 파일을 이미 쓰고 있으면 유니크 키(deck_id, image_file_id)에 걸려 예외가 난다(ImageProcessor가 받는다).
 	@Transactional
 	@Modifying
 	@Query("""
@@ -68,6 +72,12 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
 			""")
 	int markFailed(long id, @Nullable String reason, Instant now);
+
+	// 같은 덱의 먼저 있던 이미지로 합쳐진 행을 지운다.
+	@Transactional
+	@Modifying
+	@Query("delete from DeckImage i where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING")
+	int deleteProcessing(long id);
 
 	// 서버가 시작할 때 한 번 부른다(ImageProcessingQueue).
 	@Transactional

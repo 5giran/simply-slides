@@ -29,13 +29,16 @@ public class ImageService {
 
 	private final ImageProcessingQueue queue;
 
+	private final MergedImages mergedImages;
+
 	private final ImageProperties properties;
 
 	ImageService(DeckImageRepository deckImages, ImageStorage storage, ImageProcessingQueue queue,
-			ImageProperties properties) {
+			MergedImages mergedImages, ImageProperties properties) {
 		this.deckImages = deckImages;
 		this.storage = storage;
 		this.queue = queue;
+		this.mergedImages = mergedImages;
 		this.properties = properties;
 	}
 
@@ -92,8 +95,14 @@ public class ImageService {
 		return view(find(deckId, imageId));
 	}
 
+	/**
+	 * 같은 덱의 먼저 있던 이미지로 합쳐진 ID면 그 이미지를 돌려준다. 응답의 id가 요청한 id와 다르고, 화면은 응답의 id를 쓴다.
+	 * 합쳐진 쪽을 찾을 때도 덱 조건이 붙으므로 다른 덱의 이미지가 보이는 일은 없다.
+	 */
 	private DeckImage find(long deckId, long imageId) {
 		return deckImages.findWithFileByIdAndDeckId(imageId, deckId)
+			.or(() -> mergedImages.existingId(imageId)
+				.flatMap(existingId -> deckImages.findWithFileByIdAndDeckId(existingId, deckId)))
 			.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "이미지를 찾을 수 없습니다."));
 	}
 

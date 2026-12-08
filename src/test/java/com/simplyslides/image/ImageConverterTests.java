@@ -75,7 +75,7 @@ class ImageConverterTests {
 
 	private static ImageConverter converterWithBudget(DataSize decodeBudget) {
 		return new ImageConverter(new ImageProperties("http://localhost", DataSize.ofMegabytes(20), 300,
-				Duration.ofMinutes(5), 80, 50_000_000, decodeBudget,
+				Duration.ofMinutes(5), 80, 50_000_000, decodeBudget, Duration.ofHours(1),
 				new ImageProperties.Processing(2, 50, Duration.ofSeconds(30), Duration.ofSeconds(5))));
 	}
 

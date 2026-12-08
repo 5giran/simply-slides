@@ -98,4 +98,13 @@ public class ImageApi {
 			.getContentAsString();
 	}
 
+	/** 이 덱에서 쓴 이미지 목록(JSON). */
+	public String list(TestDeck deck) throws Exception {
+		return mockMvc.perform(get("/api/deck/images").header(HttpHeaders.AUTHORIZATION, deck.bearer()))
+			.andExpect(status().isOk())
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+	}
+
 }
