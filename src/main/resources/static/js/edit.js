@@ -6,6 +6,7 @@ import { ApiError, editApi, errorMessage } from './api.js';
 import { applyOrder, insertSlide, moveCells, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, rememberDeck, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
+import { imageMap } from './image-fit.js';
 import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, getField, layoutName, newContent, setField,
 } from './slide-content.js';
@@ -18,6 +19,7 @@ const state = {
 	status: 'loading', // 'loading' | 'ready' | 'invalid-token' | 'failed'
 	deck: null, // GET /api/deck 응답: { title, slides: [{ id, position, layout, content }], ... }
 	etag: null, // 지금 덱 버전(ETag). 다음 수정 요청의 If-Match로 보낸다
+	images: [], // 이 덱의 이미지(GET /api/deck의 images). 처리 결과를 조회해 덱과 따로 갱신한다
 	index: 0, // 보고 있는 슬라이드의 순서
 	view: 'slide', // 'slide'(한 장 편집) | 'overview'(전체보기)
 	movingId: null, // 전체보기에서 옮기려고 고른 슬라이드의 ID. 없으면 null
@@ -36,11 +38,17 @@ function currentSlide() {
 	return state.deck.slides[state.index];
 }
 
+// 슬라이드를 그릴 때 그리기 모듈에 넘기는 값. 이미지는 ID로 찾을 수 있게 넘긴다.
+function drawing(options = {}) {
+	return { images: imageMap(state.images), ...options };
+}
+
 // ── 서버와 맞추기 ──
 
 async function load() {
 	const { data, etag } = await api.getDeck();
 	state.deck = data;
+	state.images = data.images ?? [];
 	state.etag = etag;
 	state.status = 'ready';
 	state.index = Math.min(state.index, data.slides.length - 1);
@@ -168,7 +176,7 @@ function finishEditing(slot, slideId, field, value, original) {
 	}
 	// 고친 칸 하나만 다시 그린다. 화면 전체를 다시 그리면, 편집을 끝내게 한 그 탭(다른 칸이나 아래 버튼)의
 	// 대상 요소가 사라져서 탭이 무시된다.
-	const fresh = toDom(slideTree(slide, { editable: true }));
+	const fresh = toDom(slideTree(slide, drawing({ editable: true })));
 	const freshSlot = fresh.querySelector(`[data-field="${field}"]`);
 	const sameShape = fresh.querySelectorAll('[data-field]').length === slot.closest('.slide').querySelectorAll('[data-field]').length;
 	if (freshSlot && sameShape) {
@@ -369,6 +377,7 @@ function play() {
 	root.hidden = true;
 	openPlayer({
 		slides: state.deck.slides,
+		images: imageMap(state.images),
 		index: state.index,
 		fullscreen: true,
 		onExit: (index) => {
@@ -478,7 +487,7 @@ function view({ status, deck, index, view: screen, movingId }) {
 		screen === 'overview'
 			? overview(deck, index, movingId)
 			: h('main', { class: 'stage' }, [
-				h('div', { class: 'stage__slide' }, [slideTree(slide, { editable: true })]),
+				h('div', { class: 'stage__slide' }, [slideTree(slide, drawing({ editable: true }))]),
 				h('p', { class: 'stage__caption' }, [`${index + 1} / ${deck.slides.length} · ${layoutName(slide.layout)}`]),
 			]),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
@@ -516,7 +525,7 @@ function thumbnail(slide, current, moving) {
 		'aria-label': `${slide.position + 1}번째 장, ${layoutName(slide.layout)}`,
 		disabled: moving, // 옮기는 중에는 빈 칸만 누를 수 있다
 	}, [
-		h('span', { class: 'thumb__slide', 'aria-hidden': 'true' }, [slideTree(slide)]),
+		h('span', { class: 'thumb__slide', 'aria-hidden': 'true' }, [slideTree(slide, drawing({ slideVw: 50, lazy: true }))]),
 		!moving && h('span', { class: 'thumb__number', 'aria-hidden': 'true' }, [String(slide.position + 1)]),
 	]);
 }

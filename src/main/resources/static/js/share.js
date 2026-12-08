@@ -3,6 +3,7 @@
 
 import { ApiError, getSharedDeck } from './api.js';
 import { h, mount } from './dom.js';
+import { imageMap } from './image-fit.js';
 import { openPlayer } from './player.js';
 import { button, icon } from './ui.js';
 
@@ -48,7 +49,7 @@ async function start() {
 		state.status = 'playing';
 		render();
 		// 종료할 곳이 없으므로 onExit를 주지 않는다(종료 버튼 없음).
-		openPlayer({ slides: deck.slides });
+		openPlayer({ slides: deck.slides, images: imageMap(deck.images) });
 	}
 	catch (error) {
 		state.status = error instanceof ApiError && error.status === 404 ? 'not-found' : 'failed';

@@ -13,6 +13,25 @@ function deck(middle = 3) {
 	]);
 }
 
+// 사진 꽉 n장짜리 덱과 그 이미지 목록(ID → 이미지)
+function photoDeck(count) {
+	const slides = [
+		{ id: 1, position: 0, layout: 'FRONT_COVER', content: { title: '앞표지' } },
+		...Array.from({ length: count }, (_, i) => ({ id: 10 + i, position: i + 1, layout: 'FULL_PHOTO', content: { image: { imageId: 100 + i } } })),
+		{ id: 2, position: count + 1, layout: 'BACK_COVER', content: { message: '뒷표지' } },
+	];
+	const images = new Map(Array.from({ length: count }, (_, i) => [100 + i, {
+		id: 100 + i,
+		status: 'READY',
+		width: 1600,
+		height: 900,
+		dominantColor: '#3a5f7d',
+		variants: [{ width: 480, url: `https://img.example.com/${100 + i}/480.webp` }, { width: 1080, url: `https://img.example.com/${100 + i}/1080.webp` }],
+	}]));
+	return deepFreeze({ slides, images });
+}
+
+const imgs = (tree) => elements(tree).filter((node) => node.tag === 'img');
 const noop = () => {};
 const actions = { prev: noop, next: noop, toggleMode: noop, tapStage: noop, pressStage: noop, releaseStage: noop };
 const buttons = (tree) => elements(tree).filter((node) => node.tag === 'button');
@@ -92,4 +111,50 @@ test('슬라이드 글자는 재생 화면에서도 글자로만 들어간다', 
 
 	assert.ok(texts(tree).includes('<img src=x onerror=alert(1)>'));
 	assert.equal(elements(tree).filter((node) => node.tag === 'img').length, 0);
+});
+
+// ── 이미지 ──
+
+test('한 장씩 보기는 지금 장의 이미지를 그리고, 다음 두 장의 이미지를 보이지 않게 미리 넣어 둔다', () => {
+	const { slides, images } = photoDeck(5);
+
+	const tree = playerView({ slides, images, index: 1, mode: 'single' }, actions);
+
+	const shown = imgs(byClass(tree, 'player__slide')[0]);
+	const preload = byClass(tree, 'player__preload')[0];
+	assert.deepEqual(shown.map((img) => img.attrs.src), ['https://img.example.com/100/1080.webp']);
+	assert.equal(preload.attrs.hidden, true);
+	assert.deepEqual(imgs(preload).map((img) => img.attrs.src), ['https://img.example.com/101/1080.webp', 'https://img.example.com/102/1080.webp']);
+	// 미리 받는 <img>는 바로 받아야 하므로 lazy가 아니다
+	assert.ok(imgs(preload).every((img) => img.attrs.loading === null));
+});
+
+test('미리 넣어 둔 이미지는 그 장을 그릴 때와 주소·sizes가 같다(받아 둔 파일을 그대로 쓴다)', () => {
+	const { slides, images } = photoDeck(5);
+
+	const [ahead] = imgs(byClass(playerView({ slides, images, index: 1, mode: 'single' }, actions), 'player__preload')[0]);
+	const [drawn] = imgs(byClass(playerView({ slides, images, index: 2, mode: 'single' }, actions), 'player__slide')[0]);
+
+	assert.equal(ahead.attrs.srcset, drawn.attrs.srcset);
+	assert.equal(ahead.attrs.sizes, drawn.attrs.sizes);
+});
+
+test('마지막 장에서는 미리 받을 것이 없다', () => {
+	const { slides, images } = photoDeck(2);
+
+	const tree = playerView({ slides, images, index: 3, mode: 'single' }, actions);
+
+	assert.deepEqual(imgs(byClass(tree, 'player__preload')[0]), []);
+});
+
+test('스크롤 보기는 가까운 장의 이미지만 바로 받고, 먼 장의 이미지는 가까워질 때 받는다', () => {
+	const { slides, images } = photoDeck(200);
+
+	const tree = playerView({ slides, images, index: 100, mode: 'scroll' }, actions);
+
+	const all = imgs(tree);
+	assert.equal(all.length, 200);
+	assert.equal(all.filter((img) => img.attrs.loading !== 'lazy').length, 3);
+	// 모든 이미지에 자리를 잡는 가로세로와 대표 색이 있다
+	assert.ok(all.every((img) => img.attrs.width === 1600 && img.attrs.height === 900 && img.attrs.cssVars['--image-color'] === '#3a5f7d'));
 });
