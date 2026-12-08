@@ -14,10 +14,12 @@ import org.springframework.util.unit.DataSize;
  * @param uploadUrlTtl presigned 업로드 URL이 유효한 시간
  * @param webpQuality 손실 WebP 품질(0~100)
  * @param maxPixels 디코딩 전에 헤더로 검사하는 픽셀 수(가로 x 세로) 상한
+ * @param decodeBudget 이미지 한 장을 픽셀로 풀 때 쓰는 메모리의 상한
  */
 @ConfigurationProperties("app.image")
 public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int maxImagesPerDeck,
-		Duration uploadUrlTtl, int webpQuality, long maxPixels, Processing processing) {
+		Duration uploadUrlTtl, int webpQuality, long maxPixels, DataSize decodeBudget,
+		Processing processing) {
 
 	/**
 	 * @param concurrency 동시에 처리하는 이미지 수
