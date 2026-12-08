@@ -12,6 +12,7 @@ import com.simplyslides.auth.Tokens;
 import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
 import com.simplyslides.image.DeckImageRepository;
+import com.simplyslides.image.ImageView;
 import com.simplyslides.slide.ImageSlot;
 import com.simplyslides.slide.Slide;
 import com.simplyslides.slide.SlideContents;

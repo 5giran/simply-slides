@@ -1,10 +1,14 @@
 package com.simplyslides.image;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 
@@ -18,5 +22,24 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 
 	// 주어진 ID 중 이 덱의 이미지가 몇 개인가. 슬라이드가 다른 덱의 이미지를 가리키는지 확인할 때 쓴다.
 	long countByDeckIdAndIdIn(Long deckId, Collection<Long> ids);
+
+	// 이 덱의 이미지 한 건과 파일. 다른 덱의 ID를 넣으면 찾지 못한다.
+	@Query("select i from DeckImage i left join fetch i.imageFile where i.id = :id and i.deckId = :deckId")
+	Optional<DeckImage> findWithFileByIdAndDeckId(long id, long deckId);
+
+	// 덱당 이미지 수 상한을 볼 때 쓴다. 상태와 무관하게 센다(idx_deck_image_deck_status의 앞 칸).
+	long countByDeckId(Long deckId);
+
+	/**
+	 * UPLOADING일 때만 PROCESSING으로 바꾼다. 바뀐 행 수(1 또는 0)를 돌려준다.
+	 * 완료 알림이 두 번 와도 1을 받는 쪽은 하나뿐이라서, 같은 이미지가 대기열에 두 번 들어가지 않는다.
+	 */
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.PROCESSING, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.UPLOADING
+			""")
+	int markProcessing(long id, Instant now);
 
 }
