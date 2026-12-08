@@ -215,3 +215,16 @@ test('저장된 영역이 어느 기준점인지 되찾는다', () => {
 	assert.equal(anchorOf(undefined, ratio, slotRatio), 'center');
 	assert.equal(anchorOf({ x: 0, y: 0.1, width: 1, height: 0.75 }, ratio, slotRatio), null);
 });
+
+test('기준점 사각형은 소수 여섯 자리로 줄여도 이미지 밖으로 나가지 않는다', () => {
+	for (let width = 300; width <= 6000; width += 37) {
+		for (const slotRatio of Object.values(SLOT_RATIOS)) {
+			for (const anchor of ANCHORS) {
+				const crop = anchorCrop(anchor, width / 1000, slotRatio);
+
+				assert.ok(crop.x >= 0 && crop.y >= 0, `${anchor} ${width}`);
+				assert.ok(crop.x + crop.width <= 1 && crop.y + crop.height <= 1, `${anchor} ${width}`);
+			}
+		}
+	}
+});
