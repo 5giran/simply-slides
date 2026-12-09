@@ -440,7 +440,8 @@ function forgetImage(imageId) {
 
 /**
  * 실패한 이미지를 덱에서 조용히 지운다. 화면에 보이지 않는데 덱당 이미지 수 상한을 차지하기 때문이다.
- * 한 장씩 차례로 보내고(삭제마다 덱 버전이 오른다), 한 번 막히면 그만둔다. 남은 것은 다음에 덱을 열 때 다시 지운다.
+ * 한 장씩 차례로 보내고(삭제마다 덱 버전이 오른다), 한 번 막히면 그만둔다. 남은 것은 다시 시도하지 않는다.
+ * 패널을 닫을 때만 부른다. 덱을 열 때는 지우지 않는다(여는 것만으로 덱 버전이 오르면 공유 조회의 ETag가 내용 변화 없이 바뀐다).
  */
 async function discardImages(imageIds) {
 	for (const imageId of imageIds) {
@@ -938,8 +939,6 @@ async function start() {
 	render();
 	try {
 		await load();
-		// 예전에 실패한 이미지는 패널에 보이지 않는데 덱에 남아 있다. 덱을 열 때 조용히 지운다.
-		discardImages(unusedFailures(state.images, state.deck.slides));
 	}
 	catch (error) {
 		state.status = error instanceof ApiError && error.status === 401 ? 'invalid-token' : 'failed';

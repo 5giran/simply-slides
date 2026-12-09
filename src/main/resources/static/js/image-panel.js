@@ -50,7 +50,7 @@ export function upsertImage(images, requestedId, image) {
  *   - notices: 실패 문장들. 실패한 것은 격자에 넣지 않는다(슬라이드에 넣을 수 없다)
  *
  * 주소만 받고 올리지 않은 이미지(UPLOADING)는 서버 목록에 남아 있어도 보여 주지 않는다.
- * 예전에 실패한 이미지도 보여 주지 않는다. 실패는 그때 한 번 문장으로 알렸고, 남은 행은 화면이 조용히 지운다(unusedFailures).
+ * 예전에 실패한 이미지도 보여 주지 않는다. 실패는 그때 한 번 문장으로 알렸고, 패널을 닫을 때 화면이 지운다(unusedFailures).
  */
 export function panelItems(images, uploads, failures) {
 	const newestFirst = [...images].reverse();
