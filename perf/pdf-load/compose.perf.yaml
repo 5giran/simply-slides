@@ -1,0 +1,7 @@
+# 성능 측정 계획 8번을 잴 때만 compose.yaml 위에 덮어쓴다(perf/pdf-load/README.md).
+services:
+  # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다.
+  app:
+    cpus: 2
+  gotenberg:
+    cpus: 2
