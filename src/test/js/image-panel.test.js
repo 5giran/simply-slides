@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { toDom } from '../../main/resources/static/js/dom.js';
 import { anchorCrop } from '../../main/resources/static/js/image-fit.js';
-import { imagePanelView, panelItems, upsertImage } from '../../main/resources/static/js/image-panel.js';
+import { imagePanelView, panelItems, slidesUsingImage, unusedFailures, upsertImage } from '../../main/resources/static/js/image-panel.js';
 import { byClass, deepFreeze, elements, fakeDocument, texts } from './support.js';
 
 // 4:3 사진. 16:9 칸에서는 위아래가, 정사각형 칸에서는 좌우가 잘린다.
@@ -216,4 +216,41 @@ test('패널의 트리는 toDom의 검사를 그대로 통과한다', () => {
 	const images = [ready(1), ready(2, { dominantColor: 'red' }), { id: 3, status: 'PROCESSING' }];
 
 	assert.doesNotThrow(() => toDom(imagePanelView(model({ slide, field: 'image', images, uploads: [{ key: 1, step: 'waiting' }] }), actions), fakeDocument()));
+});
+
+// ── 지우기 ──
+
+test('이미지를 쓰는 장의 번호를 순서대로 찾는다(표지 배경, 사진 칸, 구성원 사진)', () => {
+	const slides = deepFreeze([
+		{ id: 1, position: 0, layout: 'FRONT_COVER', content: { title: '제목', image: { imageId: 7 } } },
+		{ id: 2, position: 1, layout: 'STATEMENT', content: { text: '문장' } },
+		{ id: 3, position: 2, layout: 'TEAM', content: { members: [{ name: '가' }, { name: '나', image: { imageId: 7, fit: 'COVER' } }] } },
+		{ id: 4, position: 3, layout: 'FULL_PHOTO', content: { image: { imageId: 8 } } },
+		{ id: 5, position: 4, layout: 'BACK_COVER', content: { message: '끝' } },
+	]);
+
+	assert.deepEqual(slidesUsingImage(slides, 7), [1, 3]);
+	assert.deepEqual(slidesUsingImage(slides, 8), [4]);
+	assert.deepEqual(slidesUsingImage(slides, 9), []);
+});
+
+test('조용히 지울 것은 실패했고 어느 장도 쓰지 않는 이미지뿐이다', () => {
+	const images = deepFreeze([ready(1), { id: 2, status: 'FAILED', failureReason: 'DECODE_FAILED' }, { id: 3, status: 'FAILED' }, { id: 4, status: 'UPLOADING' }, { id: 5, status: 'PROCESSING' }]);
+	const slides = deepFreeze([{ id: 1, position: 0, layout: 'FRONT_COVER', content: { title: '제목', image: { imageId: 3 } } }]);
+
+	assert.deepEqual(unusedFailures(images, slides), [2]);
+});
+
+test('사진 칸에는 길게 눌러 지울 이미지의 ID가 적혀 있고, 지우는 방법을 글자로 알려 준다', () => {
+	const tree = imagePanelView(model(), actions);
+
+	assert.deepEqual(byClass(tree, 'image-tile').map((tile) => tile.attrs['data-image-id']), ['2', '1']);
+	assert.ok(texts(tree).some((text) => text.includes('길게 누르면 지울 수 있어요')));
+});
+
+test('지울 사진이 없으면 지우는 방법도 보여 주지 않고, 누를 수 없는 칸에는 ID를 적지 않는다', () => {
+	const tree = imagePanelView(model({ images: [{ id: 3, status: 'PROCESSING' }] }), actions);
+
+	assert.equal(texts(tree).some((text) => text.includes('길게 누르면')), false);
+	assert.deepEqual(byClass(tree, 'image-tile').map((tile) => tile.attrs['data-image-id']), [undefined]);
 });

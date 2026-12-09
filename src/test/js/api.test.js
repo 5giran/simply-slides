@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+
+import { ApiError, editApi, errorMessage, imageInUseMessage } from '../../main/resources/static/js/api.js';
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+	globalThis.fetch = realFetch;
+});
+
+// fetch를 가짜로 바꿔, 어떤 요청이 나갔는지 기록하고 정해 둔 응답을 돌려준다.
+function fakeFetch(status, { body = null, headers = {} } = {}) {
+	const calls = [];
+	globalThis.fetch = async (path, options) => {
+		calls.push({ path, ...options });
+		return {
+			ok: status >= 200 && status < 300,
+			status,
+			headers: { get: (name) => headers[name] ?? null },
+			json: async () => body,
+		};
+	};
+	return calls;
+}
+
+test('이미지 삭제는 DELETE에 If-Match(덱 버전)를 붙여 보내고, 응답의 새 덱 버전을 돌려준다', async () => {
+	const calls = fakeFetch(204, { headers: { ETag: '"4"' } });
+
+	const result = await editApi('edit-token').deleteImage('"3"', 7);
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, 'DELETE');
+	assert.equal(calls[0].path, '/api/deck/images/7');
+	assert.deepEqual(calls[0].headers, { Authorization: 'Bearer edit-token', 'If-Match': '"3"' });
+	assert.deepEqual(result, { data: null, etag: '"4"' });
+});
+
+test('편집 토큰은 주소에 넣지 않는다', async () => {
+	const calls = fakeFetch(204, { headers: { ETag: '"4"' } });
+
+	await editApi('edit-token').deleteImage('"3"', 7);
+
+	assert.equal(calls[0].path.includes('edit-token'), false);
+});
+
+test('슬라이드가 쓰는 사진을 지우려 하면 서버의 409도 화면의 안내와 같은 문장으로 보여 준다', async () => {
+	fakeFetch(409, { body: { status: 409, code: 'IMAGE_IN_USE', detail: '슬라이드가 쓰고 있는 이미지입니다.' } });
+
+	const error = await editApi('edit-token').deleteImage('"3"', 7).catch((thrown) => thrown);
+
+	assert.ok(error instanceof ApiError);
+	assert.equal(error.code, 'IMAGE_IN_USE');
+	assert.equal(errorMessage(error), imageInUseMessage());
+	assert.equal(errorMessage(error), '슬라이드에서 쓰는 사진이라 지울 수 없어요. 그 장에서 사진을 빼거나 바꾼 뒤에 지워 주세요.');
+});
+
+test('화면이 먼저 알면 어느 장에서 쓰는지 붙여 안내한다', () => {
+	assert.equal(imageInUseMessage([3]), '3번째 장에서 쓰는 사진이라 지울 수 없어요. 그 장에서 사진을 빼거나 바꾼 뒤에 지워 주세요.');
+	assert.equal(imageInUseMessage([1, 3, 5]), '1번째, 3번째, 5번째 장에서 쓰는 사진이라 지울 수 없어요. 그 장에서 사진을 빼거나 바꾼 뒤에 지워 주세요.');
+});
+
+test('처리 중인 사진이 있어 거절되면 코드가 아니라 문장으로 알려 준다', () => {
+	const message = errorMessage(new ApiError(409, { code: 'IMAGES_PROCESSING' }));
+
+	assert.match(message, /처리 중인 사진/);
+	assert.equal(/[A-Z]{2,}_|409/.test(message), false);
+});

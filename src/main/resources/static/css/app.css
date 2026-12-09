@@ -523,6 +523,10 @@ p {
 button.image-tile {
 	cursor: pointer;
 	touch-action: manipulation;
+	/* 길게 눌렀을 때(= 삭제) 글자 선택이나 브라우저의 이미지 메뉴가 뜨지 않게 한다. */
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 /* 지금 칸에 든 사진 */
