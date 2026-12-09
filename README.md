@@ -511,7 +511,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
    | | 개선 전 | (가) 상한 | (가) + (나) 디코딩 예산 |
    |---|---|---|---|
    | 압축 폭탄 PNG | PROCESSING에 멈춤 | FAILED(`PIXEL_LIMIT_EXCEEDED`) | FAILED(`PIXEL_LIMIT_EXCEEDED`) |
-   | 48MP JPEG 20장 | READY 1~2장, 나머지는 PROCESSING에 멈춤 | READY 4~10장, FAILED 10~16장 | READY 20장 |
+   | 48MP JPEG 20장 | READY 1~2장, 나머지는 PROCESSING에 멈춤 | READY 4\~10장, FAILED 10\~16장 | READY 20장 |
    | 모두 끝나는 데 걸린 시간 | 끝나지 않음 | 9.9~17.7초 | 15.0~15.1초 |
    | `OutOfMemoryError` | 19~20건 | 10~16건 | 0건 |
    | 최대 힙 사용량 (GC 직후) | 440~468MB | 472~477MB | 327~337MB |
