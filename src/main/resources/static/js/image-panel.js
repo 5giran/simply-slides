@@ -1,11 +1,12 @@
 // 이미지 패널(편집 화면에서 아래에서 올라오는 판)의 내용: 출처 버튼 + 이 덱에서 쓴 이미지.
 // 지금 칸에 사진이 있으면 표시 방식(채우기 ↔ 전체 보이기), 보일 위치(기준점 버튼 3개), 사진 빼기도 여기서 한다.
+// 사진을 길게 누르면 덱에서 지운다(전체보기에서 슬라이드를 지우는 것과 같은 조작). 길게 누르기를 듣는 일은 edit.js가 한다.
 // 순수 함수만 있다(상태 → 트리). 상태를 바꾸고 서버와 이야기하는 일은 edit.js가 한다.
 
 import { h } from './dom.js';
 import { ANCHORS, SLOT_RATIOS, anchorOf, cropAxis, imageMap, imageRatio, imageSources, safeColor } from './image-fit.js';
 import { failureMessage } from './image-upload.js';
-import { getField, imageRequired, imageSlotKind } from './slide-content.js';
+import { getField, imageRequired, imageSlotKind, usedImageIds } from './slide-content.js';
 import { markLoaded, slideTree } from './slide-render.js';
 import { button } from './ui.js';
 
@@ -49,7 +50,7 @@ export function upsertImage(images, requestedId, image) {
  *   - notices: 실패 문장들. 실패한 것은 격자에 넣지 않는다(슬라이드에 넣을 수 없다)
  *
  * 주소만 받고 올리지 않은 이미지(UPLOADING)는 서버 목록에 남아 있어도 보여 주지 않는다.
- * 예전에 실패한 이미지도 보여 주지 않는다. 지울 방법이 없어서 열 때마다 같은 실패가 쌓여 보이기 때문이다.
+ * 예전에 실패한 이미지도 보여 주지 않는다. 실패는 그때 한 번 문장으로 알렸고, 패널을 닫을 때 화면이 지운다(unusedFailures).
  */
 export function panelItems(images, uploads, failures) {
 	const newestFirst = [...images].reverse();
@@ -64,6 +65,23 @@ export function panelItems(images, uploads, failures) {
 			...images.filter((image) => image.status === 'FAILED' && failures.has(image.id)).map((image) => failureMessage(image.failureReason)),
 		],
 	};
+}
+
+/**
+ * 이 이미지를 쓰는 장의 번호들(1부터, 순서대로). 쓰는 장이 있으면 지울 수 없다(서버는 409 IMAGE_IN_USE).
+ * 화면은 지우기를 보내기 전에 이것으로 어느 장에서 쓰는지 알려 준다. 최종 판단은 서버가 한다.
+ */
+export function slidesUsingImage(slides, imageId) {
+	return slides.filter((slide) => usedImageIds(slide.content).includes(imageId)).map((slide) => slide.position + 1);
+}
+
+/**
+ * 조용히 지워도 되는 이미지의 ID: 실패했고(FAILED) 어느 장도 쓰지 않는 것.
+ * 실패한 이미지는 슬라이드에 넣을 수 없는데 덱에 남아 이미지 수 상한을 차지한다.
+ */
+export function unusedFailures(images, slides) {
+	const used = new Set(slides.flatMap((slide) => usedImageIds(slide.content)));
+	return images.filter((image) => image.status === 'FAILED' && !used.has(image.id)).map((image) => image.id);
 }
 
 /**
@@ -92,6 +110,8 @@ export function imagePanelView({ slide = null, field = null, creating = null, im
 		]),
 		notices.length > 0 && h('ul', { class: 'image-notices' }, notices.map((message) => h('li', { class: 'image-notice' }, [message]))),
 		h('h2', { class: 'dialog__subtitle' }, ['이 덱에서 쓴 이미지']),
+		// 숨은 조작(길게 누르기)은 글자로 알려 준다. 지울 수 있는 사진이 있을 때만 보인다.
+		tiles.some((tile) => tile.image) && h('p', { class: 'image-panel__label' }, ['사진을 길게 누르면 지울 수 있어요.']),
 		tiles.length === 0
 			? h('p', { class: 'empty' }, ['아직 올린 사진이 없어요.'])
 			: h('ul', { class: 'image-grid' }, tiles.map((tile) => h('li', {}, [tile.image ? imageTile(tile, slot, actions) : statusTile(tile)]))),
@@ -141,6 +161,7 @@ function adjustment(slide, kind, slot, byId, actions) {
 }
 
 // 쓸 수 있는 사진 한 장. 누르면 지금 칸에 들어간다. 지금 칸에 든 사진에는 표시를 한다.
+// 길게 누르면(키보드는 Delete) 지운다. 어느 이미지인지는 data-image-id로 찾는다.
 function imageTile({ key, image }, slot, actions) {
 	const sources = imageSources(image, 'cover', 33); // 3열 격자: 화면 폭의 1/3
 	const color = safeColor(image.dominantColor);
@@ -150,6 +171,8 @@ function imageTile({ key, image }, slot, actions) {
 		'aria-label': '이 사진 넣기',
 		'aria-pressed': String(slot?.imageId === image.id),
 		'data-key': key,
+		'data-image-id': String(image.id),
+		'aria-keyshortcuts': 'Delete',
 		onclick: (event) => actions.pick(event, image.id),
 	}, [
 		h('img', {

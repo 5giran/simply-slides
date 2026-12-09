@@ -79,6 +79,21 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 	@Query("delete from DeckImage i where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING")
 	int deleteProcessing(long id);
 
+	// 지울 이미지가 이 덱의 것인지 본다. 다른 덱의 ID를 넣으면 없는 것으로 본다.
+	boolean existsByIdAndDeckId(Long id, Long deckId);
+
+	/**
+	 * 사용자가 지우는 이미지. 처리 중(PROCESSING)이 아닐 때만 지운다. 지운 행 수(1 또는 0)를 돌려준다.
+	 * "처리 중인지 확인 → 삭제" 두 단계로 나누면 그 사이에 완료 알림이 와서 처리가 시작될 수 있다. 조건을 DELETE 한 문장에 담는다.
+	 * 처리 스레드는 PROCESSING인 행만 바꾸므로(markReady, markFailed), 여기서 지운 행을 처리 결과가 되살리는 일도 없다.
+	 */
+	@Modifying
+	@Query("""
+			delete from DeckImage i
+			where i.id = :id and i.deckId = :deckId and i.status <> com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int deleteUnlessProcessing(long id, long deckId);
+
 	// 서버가 시작할 때 한 번 부른다(ImageProcessingQueue).
 	@Transactional
 	@Modifying

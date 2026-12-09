@@ -101,12 +101,22 @@ export function editApi(token) {
 		replaceSlide: (etag, slideId, slide) => request('PUT', `/api/deck/slides/${slideId}`, { token, ifMatch: etag, body: slide }),
 		deleteSlide: (etag, slideId) => request('DELETE', `/api/deck/slides/${slideId}`, { token, ifMatch: etag }),
 		moveSlide: (etag, slideId, position) => request('PUT', `/api/deck/slides/${slideId}/position`, { token, ifMatch: etag, body: { position } }),
-		// 이미지. 이미지 처리는 덱 버전을 올리지 않으므로 If-Match가 없다.
+		// 이미지. 올리기와 처리는 덱 버전을 올리지 않으므로 If-Match가 없다. 삭제만 덱 버전을 올린다.
 		listImages: () => request('GET', '/api/deck/images', { token }),
 		createImageUpload: (contentType, size) => request('POST', '/api/deck/images/uploads', { token, body: { contentType, size } }),
 		completeImageUpload: (imageId) => request('POST', `/api/deck/images/${imageId}/complete`, { token }),
 		getImage: (imageId) => request('GET', `/api/deck/images/${imageId}`, { token }),
+		deleteImage: (etag, imageId) => request('DELETE', `/api/deck/images/${imageId}`, { token, ifMatch: etag }),
 	};
+}
+
+/**
+ * 슬라이드가 쓰는 사진을 지우려 할 때의 안내.
+ * 화면이 보내기 전에 알아채면 어느 장인지(1부터) 붙이고, 서버의 409(IMAGE_IN_USE)에는 장 번호 없이 같은 문장을 쓴다.
+ */
+export function imageInUseMessage(slideNumbers = []) {
+	const where = slideNumbers.length > 0 ? `${slideNumbers.map((number) => `${number}번째`).join(', ')} 장에서` : '슬라이드에서';
+	return `${where} 쓰는 사진이라 지울 수 없어요. 그 장에서 사진을 빼거나 바꾼 뒤에 지워 주세요.`;
 }
 
 // 화면에 보여 줄 문장. code가 없으면 HTTP 상태로 고른다.
@@ -125,6 +135,8 @@ const MESSAGES = {
 	QUEUE_FULL: '지금 처리할 사진이 많아요. 잠시 뒤에 다시 올려 주세요.',
 	INVALID_TOKEN: '이 편집 링크는 쓸 수 없어요.',
 	NOT_FOUND: '찾을 수 없어요. 이미 지워졌을 수 있어요.',
+	IMAGES_PROCESSING: '처리 중인 사진이 있어요. 처리가 끝난 뒤에 다시 해 주세요.',
+	IMAGE_IN_USE: imageInUseMessage(),
 	VERSION_CONFLICT: '다른 곳에서 수정되어 최신 내용으로 다시 불러왔어요. 방금 고친 내용은 저장되지 않았어요.',
 	RATE_LIMITED: '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.',
 };

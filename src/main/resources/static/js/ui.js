@@ -1,4 +1,4 @@
-// 화면들이 함께 쓰는 작은 부품: 아이콘, 버튼, 알림, 대화상자, 복사.
+// 화면들이 함께 쓰는 작은 부품: 아이콘, 버튼, 알림, 대화상자, 복사, 길게 누르기.
 // 모양은 css/app.css 한 곳에 있다(docs/spec.md "디자인 규칙": 버튼은 아이콘 + 글자, 빨강은 삭제에만).
 
 import { h, toDom } from './dom.js';
@@ -157,6 +157,85 @@ function closeOnOutsidePress(dialog) {
 			dialog.close();
 		}
 	});
+}
+
+// ── 길게 누르기 ──
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_PX = 10;
+
+/**
+ * container 안에서 selector에 맞는 요소를 길게 누르면 handler(그 요소)를 부른다.
+ * 전체보기의 썸네일(옮기기·삭제)과 이미지 패널의 사진(삭제)이 함께 쓴다.
+ * - 누른 채 0.5초가 지나면 길게 누른 것이다. 그 전에 손가락이 움직이거나(스크롤) 떼어지면 취소한다.
+ * - 마우스에서는 오른쪽 버튼이 길게 누르기를 대신한다. 길게 누르면 브라우저가 띄우는 메뉴는 막는다.
+ * - 길게 누른 손가락을 뗄 때 따라오는 click은 여기서 삼킨다. 그 요소를 "누르는" 동작이 함께 일어나지 않게 한다.
+ * container는 화면을 다시 그려도 남아 있는 바깥 요소여야 한다(안쪽 요소는 그릴 때마다 새로 만들어진다).
+ */
+export function onLongPress(container, selector, handler) {
+	let timer = null;
+	let startX = 0;
+	let startY = 0;
+	let fired = false; // 이번 누르기에서 handler를 이미 불렀는가
+
+	const cancel = () => {
+		clearTimeout(timer);
+		timer = null;
+	};
+	const pressable = (event) => {
+		const element = event.target.closest(selector);
+		return element && container.contains(element) && !element.disabled ? element : null;
+	};
+	const fire = (element) => {
+		fired = true;
+		handler(element);
+	};
+
+	container.addEventListener('pointerdown', (event) => {
+		cancel();
+		fired = false;
+		const element = pressable(event);
+		if (!element) {
+			return;
+		}
+		startX = event.clientX;
+		startY = event.clientY;
+		timer = setTimeout(() => {
+			timer = null;
+			fire(element);
+		}, LONG_PRESS_MS);
+	});
+	container.addEventListener('pointermove', (event) => {
+		if (timer && Math.hypot(event.clientX - startX, event.clientY - startY) > LONG_PRESS_MOVE_PX) {
+			cancel();
+		}
+	});
+	container.addEventListener('pointerup', cancel);
+	container.addEventListener('pointercancel', cancel);
+
+	container.addEventListener('contextmenu', (event) => {
+		const element = pressable(event);
+		if (!element) {
+			return;
+		}
+		event.preventDefault();
+		cancel();
+		// 터치 기기는 타이머와 contextmenu가 둘 다 일어난다. 타이머가 먼저 불렀으면 또 부르지 않는다.
+		if (!fired) {
+			fire(element);
+		}
+	});
+
+	// 다른 듣는 곳보다 먼저 보려고 내려가는 단계(capture)에서 듣는다.
+	// 키보드로 누른 click(detail이 0)은 손가락을 뗀 것이 아니므로 삼키지 않는다.
+	container.addEventListener('click', (event) => {
+		const afterLongPress = fired && event.detail !== 0;
+		fired = false;
+		if (afterLongPress) {
+			event.preventDefault();
+			event.stopPropagation();
+		}
+	}, true);
 }
 
 /** 확인을 묻는다. danger면 확인 버튼이 빨강이고(삭제), 처음 포커스는 안전한 쪽(취소)에 둔다. */

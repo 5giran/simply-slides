@@ -150,6 +150,15 @@ export function defaultImageField(layout, content) {
 }
 
 /**
+ * 이 내용이 쓰는 이미지의 ID들(표지 배경, 사진 칸, 구성원 사진). 서버의 SlideContent.imageSlots()와 같은 칸을 본다.
+ */
+export function usedImageIds(content) {
+	return [content.image, ...(content.members ?? []).map((member) => member?.image)]
+		.map((slot) => slot?.imageId)
+		.filter((imageId) => imageId !== undefined && imageId !== null);
+}
+
+/**
  * 이미지 칸 하나를 바꾼 새 내용. slot이 null이면 그 칸에서 사진을 뺀다.
  *
  * @param field 'image' 또는 'members.{순서}.image'

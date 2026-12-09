@@ -2,12 +2,12 @@
 // 상태 객체 하나(state)와 그리기 함수 하나(view). 상태를 바꾼 뒤 render()를 부르면 화면 전체를 다시 그린다.
 // 편집 토큰은 주소의 # 뒤에서 읽어 메모리에만 두고, Authorization 헤더로만 보낸다.
 
-import { ApiError, editApi, errorMessage } from './api.js';
+import { ApiError, editApi, errorMessage, imageInUseMessage } from './api.js';
 import { applyOrder, insertSlide, moveCells, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, rememberDeck, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
 import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
-import { imagePanelView, upsertImage } from './image-panel.js';
+import { imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
 import { ACCEPTED_TYPES, prepareFile, uploadImage, waitForImage } from './image-upload.js';
 import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, defaultImageField, getField, imageSlotKind, layoutName,
@@ -15,7 +15,7 @@ import {
 } from './slide-content.js';
 import { openPlayer } from './player.js';
 import { slideTree } from './slide-render.js';
-import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, openDialog, toast } from './ui.js';
+import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, onLongPress, openDialog, toast } from './ui.js';
 
 const state = {
 	token: location.hash.slice(1),
@@ -76,9 +76,11 @@ let generation = 0;
  *
  * @param request (etag) => api 호출. 차례가 왔을 때의 덱 버전을 받는다
  * @param apply 성공했을 때 응답으로 상태를 고치는 함수(선택)
+ * @param quiet 사용자가 시킨 일이 아닌 뒷정리면 true. 실패해도 알리지 않고 화면을 되돌리지도 않는다.
+ *   덱 버전이 달라져서 실패한 것이면, 사용자의 다음 수정이 412를 받을 때 평소대로 다시 읽고 알린다
  * @returns 성공하면 true
  */
-function mutate(request, apply) {
+function mutate(request, apply, { quiet = false } = {}) {
 	const queuedAt = generation;
 	queue = queue.then(async () => {
 		if (queuedAt !== generation) {
@@ -91,6 +93,9 @@ function mutate(request, apply) {
 			return true;
 		}
 		catch (error) {
+			if (quiet) {
+				return false;
+			}
 			generation++;
 			await recover(error);
 			return false;
@@ -301,6 +306,7 @@ async function addItem() {
 // ── 이미지: 올리기와 처리 결과 ──
 // 이미지 처리는 덱 버전을 올리지 않는다. 그래서 이미지 목록은 수정 요청의 줄(mutate)과 따로 읽고 갱신한다.
 // 슬라이드에 사진을 넣는 것은 슬라이드 내용 수정이라 saveContent(mutate)를 거친다.
+// 이미지 삭제도 덱 버전을 올리는 요청이라 mutate를 거친다(아래 "이미지 지우기").
 
 // 결과를 기다리는 중인 이미지의 ID. 같은 이미지를 두 번 조회하지 않게 한다.
 const watching = new Set();
@@ -399,6 +405,53 @@ async function uploadFile(upload, file) {
 	renderPanel();
 }
 
+// ── 이미지 지우기 ──
+// 삭제는 덱을 바꾸는 요청이다(If-Match, 덱 버전이 오른다). 슬라이드 수정과 같은 줄(mutate)에 세워 차례로 보낸다.
+// 그래서 "칸에서 사진을 뺀 저장"이 먼저 서버에 닿은 뒤에 그 사진의 삭제가 간다.
+
+/** 패널에서 사진을 길게 눌렀을 때. 쓰이는 사진이면 어느 장인지 알리고, 아니면 확인을 받아 지운다. */
+async function deleteImage(imageId) {
+	// 서버도 409(IMAGE_IN_USE)로 거절한다. 화면은 보내기 전에 어느 장에서 쓰는지까지 알려 준다.
+	const usedIn = slidesUsingImage(state.deck.slides, imageId);
+	if (usedIn.length > 0) {
+		toast(imageInUseMessage(usedIn));
+		return;
+	}
+	const confirmed = await confirmDialog({
+		title: '이 사진을 지울까요?',
+		message: '이 발표자료의 사진 목록에서 사라져요. 지우면 되돌릴 수 없어요.',
+		okLabel: '삭제',
+		okIcon: 'trash',
+		danger: true,
+	});
+	if (!confirmed) {
+		return;
+	}
+	const deleted = await mutate((etag) => api.deleteImage(etag, imageId), () => forgetImage(imageId));
+	if (deleted) {
+		renderPanel();
+	}
+}
+
+function forgetImage(imageId) {
+	state.images = state.images.filter((image) => image.id !== imageId);
+	state.imageFailures.delete(imageId);
+}
+
+/**
+ * 실패한 이미지를 덱에서 조용히 지운다. 화면에 보이지 않는데 덱당 이미지 수 상한을 차지하기 때문이다.
+ * 한 장씩 차례로 보내고(삭제마다 덱 버전이 오른다), 한 번 막히면 그만둔다. 남은 것은 다시 시도하지 않는다.
+ * 패널을 닫을 때만 부른다. 덱을 열 때는 지우지 않는다(여는 것만으로 덱 버전이 오르면 공유 조회의 ETag가 내용 변화 없이 바뀐다).
+ */
+async function discardImages(imageIds) {
+	for (const imageId of imageIds) {
+		const deleted = await mutate((etag) => api.deleteImage(etag, imageId), () => forgetImage(imageId), { quiet: true });
+		if (!deleted) {
+			return;
+		}
+	}
+}
+
 // ── 이미지 패널: 아래에서 올라오는 판. 출처 버튼 + 이 덱에서 쓴 이미지 ──
 
 /**
@@ -417,7 +470,7 @@ async function openImagePanel({ field = null, create = null } = {}) {
 	// 지난번에 보여 준 올리기 실패는 치운다.
 	state.uploads = state.uploads.filter((upload) => upload.step !== 'failed');
 	refreshImages();
-	await openDialog({
+	const closed = openDialog({
 		title: '이미지',
 		sheet: true,
 		body: [
@@ -439,7 +492,28 @@ async function openImagePanel({ field = null, create = null } = {}) {
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
+	listenForImageDelete(document.querySelector('.image-panel'));
+	await closed;
 	state.panel = null;
+	// 패널을 닫으면 실패 문장도 닫힌다. 문장으로 알린 실패한 이미지는 더 쓸 데가 없으므로 덱에서 지운다.
+	const noticed = unusedFailures(state.images, state.deck.slides).filter((imageId) => state.imageFailures.has(imageId));
+	state.imageFailures.clear();
+	discardImages(noticed);
+}
+
+// 사진 지우기: 길게 누르기(마우스는 오른쪽 버튼) → 확인 창. 전체보기에서 슬라이드를 지우는 것과 같은 조작이다.
+// 짧게 누르면 지금처럼 칸에 넣는다. 키보드로는 사진에 포커스를 두고 Delete(맥은 ⌫)를 누른다.
+// host는 패널을 다시 그려도 남아 있는 바깥 요소다.
+function listenForImageDelete(host) {
+	const imageIdOf = (tile) => Number(tile.dataset.imageId);
+	onLongPress(host, '.image-tile[data-image-id]', (tile) => deleteImage(imageIdOf(tile)));
+	host.addEventListener('keydown', (event) => {
+		const tile = event.target.closest('.image-tile[data-image-id]');
+		if (tile && (event.key === 'Delete' || event.key === 'Backspace')) {
+			event.preventDefault();
+			deleteImage(imageIdOf(tile));
+		}
+	});
 }
 
 function panelSlide() {
@@ -561,7 +635,6 @@ async function openSlideActions(slideId) {
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
-	longPress.fired = false;
 	if (answer === 'move') {
 		// 옮길 슬라이드를 고른 상태가 된다. 전체보기가 들어갈 자리(빈 칸)를 보여 준다.
 		state.movingId = slideId;
@@ -826,61 +899,15 @@ root.addEventListener('click', (event) => {
 		moveSlideTo(Number(target.dataset.slot));
 		return;
 	}
-	// 전체보기의 썸네일 → 그 장으로 간다. 방금 길게 눌러 메뉴를 연 손가락이 떼어진 것이면 무시한다.
+	// 전체보기의 썸네일 → 그 장으로 간다. 길게 눌러 메뉴를 연 손가락이 떼어질 때의 click은 onLongPress가 삼킨다.
 	const thumb = event.target.closest('.thumb[data-slide-id]');
-	if (thumb && !longPress.fired) {
+	if (thumb) {
 		goToSlide(Number(thumb.dataset.slideId));
 	}
 });
 
-// 길게 누르기: 누른 채 0.5초가 지나면 메뉴를 연다. 그 전에 손가락이 움직이거나(스크롤) 떼어지면 취소한다.
-const LONG_PRESS_MS = 500;
-const LONG_PRESS_MOVE_PX = 10;
-const longPress = { timer: null, x: 0, y: 0, fired: false };
-
-function cancelLongPress() {
-	clearTimeout(longPress.timer);
-	longPress.timer = null;
-}
-
-root.addEventListener('pointerdown', (event) => {
-	cancelLongPress();
-	longPress.fired = false;
-	const thumb = event.target.closest('.thumb[data-slide-id]');
-	if (!thumb || thumb.disabled) {
-		return;
-	}
-	longPress.x = event.clientX;
-	longPress.y = event.clientY;
-	longPress.timer = setTimeout(() => {
-		longPress.fired = true;
-		openSlideActions(Number(thumb.dataset.slideId));
-	}, LONG_PRESS_MS);
-});
-
-root.addEventListener('pointermove', (event) => {
-	if (longPress.timer && Math.hypot(event.clientX - longPress.x, event.clientY - longPress.y) > LONG_PRESS_MOVE_PX) {
-		cancelLongPress();
-	}
-});
-
-root.addEventListener('pointerup', cancelLongPress);
-root.addEventListener('pointercancel', cancelLongPress);
-
-// 길게 누르면 브라우저가 띄우는 메뉴를 막는다. 마우스에서는 오른쪽 버튼이 길게 누르기를 대신한다.
-root.addEventListener('contextmenu', (event) => {
-	const thumb = event.target.closest('.thumb[data-slide-id]');
-	if (!thumb || thumb.disabled) {
-		return;
-	}
-	event.preventDefault();
-	cancelLongPress();
-	// 길게 누르기 타이머가 먼저 메뉴를 열었으면(터치 기기는 둘 다 일어난다) 또 열지 않는다.
-	if (!document.querySelector('dialog[open]')) {
-		longPress.fired = true;
-		openSlideActions(Number(thumb.dataset.slideId));
-	}
-});
+// 전체보기의 썸네일을 길게 누르면(마우스는 오른쪽 버튼) 옮기기·삭제 메뉴를 연다. 옮기는 중의 썸네일은 disabled라 듣지 않는다.
+onLongPress(root, '.thumb[data-slide-id]', (thumb) => openSlideActions(Number(thumb.dataset.slideId)));
 
 root.addEventListener('keydown', (event) => {
 	if (event.key === 'Enter' && event.target.matches('.stage__slide [data-field]')) {
