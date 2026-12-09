@@ -2,16 +2,21 @@ package com.simplyslides.image;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
+import com.simplyslides.deck.DeckVersionUpdater;
 import com.simplyslides.image.ImageStorage.UploadUrl;
+import com.simplyslides.slide.SlideContents;
+import com.simplyslides.slide.SlideRepository;
 
 /**
- * 업로드 URL 발급, 완료 알림, 이미지 조회. 파일 바이트는 이 서버를 거치지 않는다.
+ * 업로드 URL 발급, 완료 알림, 이미지 조회, 삭제. 파일 바이트는 이 서버를 거치지 않는다.
  * 브라우저가 presigned URL로 저장소에 바로 올리고, 서버는 올라왔는지만 확인한다.
  */
 @Service
@@ -25,6 +30,10 @@ public class ImageService {
 
 	private final DeckImageRepository deckImages;
 
+	private final SlideRepository slides;
+
+	private final DeckVersionUpdater deckVersionUpdater;
+
 	private final ImageStorage storage;
 
 	private final ImageProcessingQueue queue;
@@ -33,9 +42,11 @@ public class ImageService {
 
 	private final ImageProperties properties;
 
-	ImageService(DeckImageRepository deckImages, ImageStorage storage, ImageProcessingQueue queue,
-			MergedImages mergedImages, ImageProperties properties) {
+	ImageService(DeckImageRepository deckImages, SlideRepository slides, DeckVersionUpdater deckVersionUpdater,
+			ImageStorage storage, ImageProcessingQueue queue, MergedImages mergedImages, ImageProperties properties) {
 		this.deckImages = deckImages;
+		this.slides = slides;
+		this.deckVersionUpdater = deckVersionUpdater;
 		this.storage = storage;
 		this.queue = queue;
 		this.mergedImages = mergedImages;
@@ -93,6 +104,45 @@ public class ImageService {
 
 	public ImageView get(long deckId, long imageId) {
 		return view(find(deckId, imageId));
+	}
+
+	/**
+	 * 덱 이미지 한 건을 지우고 새 덱 버전을 돌려준다. 지우는 것은 덱 이미지 행뿐이다.
+	 * 이미지 파일 행과 저장소의 파일은 다른 덱이 함께 쓸 수 있어서 남긴다.
+	 *
+	 * 순서가 중요하다.
+	 * 1) 덱 버전 올리기. 이 UPDATE가 덱 행 잠금을 잡는다. 슬라이드 저장도 같은 UPDATE를 먼저 하므로 두 요청은 여기서 줄을 선다.
+	 *    그래서 2)의 "쓰이는지 검사"와 3)의 삭제 사이에 이 이미지를 넣는 슬라이드 저장이 끼어들 수 없다.
+	 *    늦게 온 쪽은 버전이 이미 달라져 412를 받는다.
+	 * 2) 이 덱의 이미지인지(아니면 404), 슬라이드가 쓰는지(쓰면 409).
+	 * 3) 처리 중이 아닐 때만 삭제(0행이면 409).
+	 * 2나 3에서 거절되면 트랜잭션이 통째로 취소되어 버전도 오르지 않는다.
+	 */
+	@Transactional
+	public long delete(long deckId, long expectedVersion, long imageId) {
+		long newVersion = deckVersionUpdater.increase(deckId, expectedVersion);
+		if (!deckImages.existsByIdAndDeckId(imageId, deckId)) {
+			throw new ApiException(ErrorCode.NOT_FOUND, "이미지를 찾을 수 없습니다.");
+		}
+		if (usedBySlide(deckId, imageId)) {
+			throw new ApiException(ErrorCode.IMAGE_IN_USE, "슬라이드가 쓰고 있는 이미지입니다. 슬라이드에서 뺀 뒤 지워 주세요.");
+		}
+		if (deckImages.deleteUnlessProcessing(imageId, deckId) == 0) {
+			throw new ApiException(ErrorCode.IMAGES_PROCESSING, "처리 중인 이미지는 지울 수 없습니다. 처리가 끝난 뒤 다시 시도해 주세요.");
+		}
+		return newVersion;
+	}
+
+	/**
+	 * 이 덱의 슬라이드를 쿼리 한 번으로 읽어 내용(JSON)의 이미지 칸을 본다.
+	 * JSON 안을 SQL로 검색하지 않는다. 칸의 위치가 레이아웃마다 달라서(구성원은 목록 안) 조건이 레이아웃 수만큼 늘고 인덱스도 타지 않는다.
+	 * 덱당 슬라이드 수에 상한(100장)이 있어 읽는 양이 묶여 있다.
+	 */
+	private boolean usedBySlide(long deckId, long imageId) {
+		return slides.findByDeckIdOrderByPosition(deckId)
+			.stream()
+			.flatMap(slide -> SlideContents.fromJson(slide.getLayout(), slide.getContent()).imageSlots().stream())
+			.anyMatch(slot -> Objects.equals(slot.imageId(), imageId));
 	}
 
 	/**

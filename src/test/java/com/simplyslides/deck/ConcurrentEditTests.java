@@ -59,11 +59,14 @@ class ConcurrentEditTests {
 		long slideId = api.addStatement(deck, "문장");
 		String statement = "{\"layout\": \"STATEMENT\", \"content\": {\"text\": \"문장\"}}";
 
-		// 덱이나 슬라이드를 바꾸는 요청 전부.
+		long imageId = api.insertReadyImage(deck.id(), 1600, 900);
+
+		// 덱이나 슬라이드를 바꾸는 요청 전부. 덱 이미지 삭제도 덱 버전을 올린다.
 		List<MockHttpServletRequestBuilder> edits = List.of(patch("/api/deck").content("{\"title\": \"바꾼 제목\"}"),
 				delete("/api/deck"), post("/api/deck/slides").content(statement),
 				put("/api/deck/slides/" + slideId).content(statement), delete("/api/deck/slides/" + slideId),
-				put("/api/deck/slides/" + slideId + "/position").content("{\"position\": 1}"));
+				put("/api/deck/slides/" + slideId + "/position").content("{\"position\": 1}"),
+				delete("/api/deck/images/" + imageId));
 		for (MockHttpServletRequestBuilder edit : edits) {
 			mockMvc
 				.perform(edit.header(HttpHeaders.AUTHORIZATION, deck.bearer()).contentType(MediaType.APPLICATION_JSON))
@@ -72,6 +75,7 @@ class ConcurrentEditTests {
 		}
 
 		assertThat(api.version(deck)).isEqualTo(1);
+		assertThat(api.count("deck_image", deck.id())).isEqualTo(1);
 	}
 
 	@Test

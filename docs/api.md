@@ -147,6 +147,7 @@
 | 401 | `INVALID_TOKEN` | 편집 토큰이 없거나 맞지 않음 |
 | 404 | `NOT_FOUND` | 슬라이드·이미지·PDF 작업·공유 토큰을 찾을 수 없음 |
 | 409 | `IMAGES_PROCESSING` | 처리 중인 이미지가 있어 PDF를 만들 수 없음, 또는 처리 중인 이미지를 삭제하려 함 |
+| 409 | `IMAGE_IN_USE` | 슬라이드가 쓰고 있는 이미지를 삭제하려 함 |
 | 409 | `UPLOAD_NOT_FOUND` | 완료 알림을 받았는데 스토리지에 파일이 없음 |
 | 412 | `VERSION_CONFLICT` | If-Match의 덱 버전이 현재와 다름. 다시 읽고 재시도 |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | 허용하지 않는 파일 형식(JPEG, PNG, WebP 외) |

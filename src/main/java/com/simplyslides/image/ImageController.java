@@ -2,16 +2,21 @@ package com.simplyslides.image;
 
 import java.util.List;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.simplyslides.deck.Deck;
+import com.simplyslides.deck.DeckETag;
 import com.simplyslides.image.ImageService.IssuedUpload;
 
 import jakarta.validation.Valid;
@@ -22,6 +27,7 @@ import jakarta.validation.constraints.Positive;
 /**
  * 이미지 API. 업로드는 2단계다: 주소 발급 → (브라우저가 저장소에 바로 PUT) → 완료 알림.
  * 처리는 비동기라서, 화면은 완료 알림 뒤에 이미지 하나의 상태를 주기적으로 조회한다.
+ * 이미지 요청 가운데 삭제만 덱 버전을 올린다(If-Match). 올리기와 처리는 덱 버전과 무관하다.
  */
 @RestController
 class ImageController {
@@ -56,6 +62,15 @@ class ImageController {
 	@GetMapping("/api/deck/images/{imageId}")
 	ImageView get(@AuthenticationPrincipal Deck deck, @PathVariable long imageId) {
 		return imageService.get(deck.getId(), imageId);
+	}
+
+	// 삭제는 덱을 바꾸는 요청이라 슬라이드 수정처럼 If-Match(덱 버전)가 필요하고, 새 버전을 ETag로 돌려준다.
+	@DeleteMapping("/api/deck/images/{imageId}")
+	ResponseEntity<Void> delete(@AuthenticationPrincipal Deck deck,
+			@RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+			@PathVariable long imageId) {
+		long newVersion = imageService.delete(deck.getId(), DeckETag.requireIfMatch(ifMatch), imageId);
+		return ResponseEntity.noContent().eTag(DeckETag.of(newVersion)).build();
 	}
 
 }
