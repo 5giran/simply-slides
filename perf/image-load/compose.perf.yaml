@@ -1,0 +1,8 @@
+# 성능 측정 계획 3번을 잴 때만 compose.yaml 위에 덮어쓴다(perf/image-load/README.md).
+services:
+  app:
+    # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다.
+    cpus: 2
+    environment:
+      # GC 로그로 힙 사용량과 멈춤 시간을 읽는다.
+      JAVA_TOOL_OPTIONS: -Xmx${APP_HEAP_MAX:?} -Xlog:gc

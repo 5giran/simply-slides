@@ -1,10 +1,15 @@
 package com.simplyslides.image;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 
@@ -18,5 +23,69 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 
 	// 주어진 ID 중 이 덱의 이미지가 몇 개인가. 슬라이드가 다른 덱의 이미지를 가리키는지 확인할 때 쓴다.
 	long countByDeckIdAndIdIn(Long deckId, Collection<Long> ids);
+
+	// 이 덱의 이미지 한 건과 파일. 다른 덱의 ID를 넣으면 찾지 못한다.
+	@Query("select i from DeckImage i left join fetch i.imageFile where i.id = :id and i.deckId = :deckId")
+	Optional<DeckImage> findWithFileByIdAndDeckId(long id, long deckId);
+
+	// 이 덱이 이 파일을 이미 쓰고 있는가(uk_deck_image_deck_file). 같은 덱에 같은 사진을 다시 올렸을 때 먼저 있던 행을 찾는다.
+	Optional<DeckImage> findByDeckIdAndImageFile(Long deckId, ImageFile imageFile);
+
+	// 덱당 이미지 수 상한을 볼 때 쓴다. 상태와 무관하게 센다(idx_deck_image_deck_status의 앞 칸).
+	long countByDeckId(Long deckId);
+
+	/**
+	 * UPLOADING일 때만 PROCESSING으로 바꾼다. 바뀐 행 수(1 또는 0)를 돌려준다.
+	 * 완료 알림이 두 번 와도 1을 받는 쪽은 하나뿐이라서, 같은 이미지가 대기열에 두 번 들어가지 않는다.
+	 */
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.PROCESSING, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.UPLOADING
+			""")
+	int markProcessing(long id, Instant now);
+
+	// 대기열이 차서 받지 못한 이미지를 되돌린다. 화면이 잠시 뒤 같은 완료 알림을 다시 보낼 수 있다.
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.UPLOADING, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int revertToUploading(long id, Instant now);
+
+	// 아래 두 문장도 "PROCESSING일 때만" 바꾼다. 덱이 그 사이 지워졌거나 이미 끝난 이미지면 0행이고 아무 일도 없다.
+	// 이 덱이 같은 파일을 이미 쓰고 있으면 유니크 키(deck_id, image_file_id)에 걸려 예외가 난다(ImageProcessor가 받는다).
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.imageFile = :file, i.status = com.simplyslides.image.ImageStatus.READY, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int markReady(long id, ImageFile file, Instant now);
+
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.FAILED, i.failureReason = :reason, i.statusChangedAt = :now
+			where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int markFailed(long id, @Nullable String reason, Instant now);
+
+	// 같은 덱의 먼저 있던 이미지로 합쳐진 행을 지운다.
+	@Transactional
+	@Modifying
+	@Query("delete from DeckImage i where i.id = :id and i.status = com.simplyslides.image.ImageStatus.PROCESSING")
+	int deleteProcessing(long id);
+
+	// 서버가 시작할 때 한 번 부른다(ImageProcessingQueue).
+	@Transactional
+	@Modifying
+	@Query("""
+			update DeckImage i set i.status = com.simplyslides.image.ImageStatus.FAILED, i.failureReason = :reason, i.statusChangedAt = :now
+			where i.status = com.simplyslides.image.ImageStatus.PROCESSING
+			""")
+	int failAllProcessing(String reason, Instant now);
 
 }

@@ -1,14 +1,10 @@
-package com.simplyslides.deck;
+package com.simplyslides.image;
 
 import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.simplyslides.image.DeckImage;
-import com.simplyslides.image.ImageFile;
-import com.simplyslides.image.ImageSource;
-import com.simplyslides.image.ImageStatus;
 
 /**
  * 응답에 나가는 덱 이미지 하나. 슬라이드 내용은 이 id로 이미지를 가리킨다.
@@ -22,6 +18,12 @@ public record ImageView(long id, ImageStatus status, @Nullable String failureRea
 		@Nullable String sourceUrl) {
 
 	public record Variant(int width, String url) {
+	}
+
+	/** 완료 알림을 방금 받은 이미지. 처리 결과(파일)는 아직 없다. */
+	public static ImageView processing(DeckImage image) {
+		return new ImageView(image.getId(), ImageStatus.PROCESSING, null, image.getSource(), null, null, null, null,
+				image.getAuthorName(), image.getAuthorUrl(), image.getSourceUrl());
 	}
 
 	public static ImageView of(DeckImage image, String publicBaseUrl) {

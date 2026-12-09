@@ -1,0 +1,34 @@
+package com.simplyslides.image;
+
+import java.time.Duration;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
+
+/**
+ * 이미지 기능의 상한과 설정. 값은 application.properties의 app.image.* 한 곳에 있다(이유도 거기 적었다).
+ *
+ * @param publicBaseUrl 크기별 WebP가 공개되는 주소의 앞부분
+ * @param maxUploadSize 업로드 파일 크기 상한
+ * @param maxImagesPerDeck 덱당 이미지 수 상한
+ * @param uploadUrlTtl presigned 업로드 URL이 유효한 시간
+ * @param webpQuality 손실 WebP 품질(0~100)
+ * @param maxPixels 디코딩 전에 헤더로 검사하는 픽셀 수(가로 x 세로) 상한
+ * @param decodeBudget 이미지 한 장을 픽셀로 풀 때 쓰는 메모리의 상한
+ * @param mergedIdTtl 같은 덱의 중복 이미지를 합친 뒤 "새 ID → 먼저 있던 ID"를 기억하는 시간
+ */
+@ConfigurationProperties("app.image")
+public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int maxImagesPerDeck,
+		Duration uploadUrlTtl, int webpQuality, long maxPixels, DataSize decodeBudget,
+		Duration mergedIdTtl, Processing processing) {
+
+	/**
+	 * @param concurrency 동시에 처리하는 이미지 수
+	 * @param queueCapacity 처리를 기다리는 이미지 수. 넘으면 503 QUEUE_FULL
+	 * @param timeout 이미지 하나의 처리 시간 상한. 넘으면 FAILED(PROCESSING_TIMEOUT)
+	 * @param retryAfter 대기열이 찼을 때 응답의 Retry-After
+	 */
+	public record Processing(int concurrency, int queueCapacity, Duration timeout, Duration retryAfter) {
+	}
+
+}
