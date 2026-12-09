@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.simplyslides.deck.DeckService.CreatedDeck;
+import com.simplyslides.ratelimit.RateLimitTarget;
+import com.simplyslides.ratelimit.RateLimited;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -48,6 +50,7 @@ class DeckController {
 		this.deckReader = deckReader;
 	}
 
+	@RateLimited(RateLimitTarget.DECK_CREATE)
 	@PostMapping("/api/decks")
 	ResponseEntity<CreatedDeck> create(@Valid @RequestBody CreateDeckRequest request) {
 		CreatedDeck created = deckService.create(request.title(), request.coverTitle());

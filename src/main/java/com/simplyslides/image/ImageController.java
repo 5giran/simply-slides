@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.simplyslides.deck.Deck;
 import com.simplyslides.deck.DeckETag;
 import com.simplyslides.image.ImageService.IssuedUpload;
+import com.simplyslides.ratelimit.RateLimitTarget;
+import com.simplyslides.ratelimit.RateLimited;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -42,6 +44,7 @@ class ImageController {
 		this.imageService = imageService;
 	}
 
+	@RateLimited(RateLimitTarget.UPLOAD_URL)
 	@PostMapping("/api/deck/images/uploads")
 	@ResponseStatus(HttpStatus.CREATED)
 	IssuedUpload issueUpload(@AuthenticationPrincipal Deck deck, @Valid @RequestBody UploadRequest request) {

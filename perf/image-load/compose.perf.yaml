@@ -6,3 +6,5 @@ services:
     environment:
       # GC 로그로 힙 사용량과 멈춤 시간을 읽는다.
       JAVA_TOOL_OPTIONS: -Xmx${APP_HEAP_MAX:?} -Xlog:gc
+      # 재려는 것은 처리 대기열이다. 한 IP에서 21장을 올리는 것은 한도(분당 업로드 URL 60) 안이지만, 되풀이해 잴 때 IP별 요청 횟수 제한에 걸리지 않게 올려 둔다.
+      RATE_LIMIT_UPLOAD_URL: 10000

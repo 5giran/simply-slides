@@ -3,5 +3,11 @@ services:
   # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다.
   app:
     cpus: 2
+    environment:
+      # 측정은 한 IP에서 덱 11개를 만들고 사진 220장을 올리고 PDF 요청 10개를 한꺼번에 보낸다.
+      # IP별 요청 횟수 제한(분당 덱 생성 10, 업로드 URL 60, PDF 5)에 걸리면 대기열이 아니라 횟수 제한을 재게 되므로 측정할 때만 올린다.
+      RATE_LIMIT_DECK_CREATE: 1000
+      RATE_LIMIT_UPLOAD_URL: 10000
+      RATE_LIMIT_PDF: 1000
   gotenberg:
     cpus: 2

@@ -1,8 +1,11 @@
 package com.simplyslides.common.config;
 
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import com.simplyslides.ratelimit.RateLimitInterceptor;
 
 /**
  * 화면 경로(docs/api.md "화면 경로") → 정적 HTML 파일.
@@ -11,6 +14,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @Configuration(proxyBeanMethods = false)
 public class WebConfig implements WebMvcConfigurer {
+
+	private final RateLimitInterceptor rateLimitInterceptor;
+
+	WebConfig(RateLimitInterceptor rateLimitInterceptor) {
+		this.rateLimitInterceptor = rateLimitInterceptor;
+	}
+
+	@Override
+	public void addInterceptors(InterceptorRegistry registry) {
+		// IP별 요청 횟수 제한. 실제로 세는 것은 @RateLimited가 붙은 API뿐이다.
+		registry.addInterceptor(rateLimitInterceptor).addPathPatterns("/api/**");
+	}
 
 	@Override
 	public void addViewControllers(ViewControllerRegistry registry) {

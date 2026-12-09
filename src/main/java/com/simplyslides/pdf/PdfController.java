@@ -14,6 +14,8 @@ import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
 import com.simplyslides.deck.Deck;
 import com.simplyslides.deck.SharedDeckView;
+import com.simplyslides.ratelimit.RateLimitTarget;
+import com.simplyslides.ratelimit.RateLimited;
 
 /**
  * PDF API. 렌더링은 비동기라서, 화면은 요청 뒤에 작업 하나의 상태를 주기적으로 조회한다(이미지 처리와 같다).
@@ -31,6 +33,7 @@ class PdfController {
 	}
 
 	// 202: 작업을 받았다(또는 이미 만들고 있다). 200: 이 버전의 PDF가 이미 있다.
+	@RateLimited(RateLimitTarget.PDF)
 	@PostMapping("/api/deck/pdf")
 	ResponseEntity<PdfView> request(@AuthenticationPrincipal Deck deck) {
 		PdfView job = pdfService.request(deck);
