@@ -46,8 +46,13 @@ class StaticPagesTests {
 		mockMvc.perform(get("/p/any-share-token")).andExpect(status().isOk()).andExpect(forwardedUrl("/share.html"));
 	}
 
+	@Test
+	void PDF_인쇄용_화면_경로는_print_html로_이어진다() throws Exception {
+		mockMvc.perform(get("/print")).andExpect(status().isOk()).andExpect(forwardedUrl("/print.html"));
+	}
+
 	@ParameterizedTest
-	@ValueSource(strings = { "/index.html", "/edit.html", "/share.html" })
+	@ValueSource(strings = { "/index.html", "/edit.html", "/share.html", "/print.html" })
 	void 화면_파일은_편집_토큰_없이_열린다(String path) throws Exception {
 		mockMvc.perform(get(path))
 			.andExpect(status().isOk())
@@ -55,7 +60,7 @@ class StaticPagesTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "/index.html", "/edit.html", "/share.html" })
+	@ValueSource(strings = { "/index.html", "/edit.html", "/share.html", "/print.html" })
 	void 화면_파일에는_인라인_스크립트와_인라인_스타일과_외부_주소가_없다(String path) throws Exception {
 		String html = mockMvc.perform(get(path)).andReturn().getResponse().getContentAsString();
 

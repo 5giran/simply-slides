@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { printView } from '../../main/resources/static/js/print.js';
+import { byClass, deepFreeze, elements, texts } from './support.js';
+
+// 인쇄용 조회(GET /api/print)의 응답 모양. 이미지 주소는 크기 하나(1080)만 온다.
+const deck = deepFreeze({
+	title: '분기 보고',
+	slides: [
+		{ id: 1, position: 0, layout: 'FRONT_COVER', content: { title: '3분기 성과' } },
+		{ id: 3, position: 1, layout: 'FULL_PHOTO', content: { image: { imageId: 7 }, caption: '<script>alert(1)</script>' } },
+		{ id: 4, position: 2, layout: 'STATEMENT', content: { text: '한 장에 하나의 강조' } },
+		{ id: 2, position: 3, layout: 'BACK_COVER', content: { message: '감사합니다' } },
+	],
+	images: [{ id: 7, status: 'READY', width: 1920, height: 1080, dominantColor: '#336699', variants: [{ width: 1080, url: 'https://img.example.com/abc/1080.webp' }] }],
+});
+
+test('슬라이드 한 장이 한 쪽이고, 순서는 받은 그대로다', () => {
+	const tree = printView(deck);
+
+	const pages = byClass(tree, 'print__page');
+	assert.equal(pages.length, deck.slides.length);
+	assert.deepEqual(pages.map((page) => byClass(page, 'slide')[0].attrs['data-layout']), ['FRONT_COVER', 'FULL_PHOTO', 'STATEMENT', 'BACK_COVER']);
+	// 쪽마다 슬라이드는 하나다.
+	pages.forEach((page) => assert.equal(byClass(page, 'slide').length, 1));
+});
+
+test('이미지는 미리 다 받는다(지연 로딩 없음). 주소는 서버가 준 1080 크기 하나다', () => {
+	const images = elements(printView(deck)).filter((node) => node.tag === 'img');
+
+	assert.equal(images.length, 1);
+	assert.equal(images[0].attrs.loading, null);
+	assert.equal(images[0].attrs.src, 'https://img.example.com/abc/1080.webp');
+	assert.equal(images[0].attrs.srcset, 'https://img.example.com/abc/1080.webp 1080w');
+});
+
+test('편집용 표시(자리 안내, 추가 버튼, 누를 수 있는 칸)는 그리지 않는다', () => {
+	const tree = printView(deck);
+
+	assert.equal(elements(tree).some((node) => 'data-field' in node.attrs || 'data-image' in node.attrs), false);
+	assert.equal(byClass(tree, 'slide-add').length, 0);
+	assert.equal(byClass(tree, 'is-empty').length, 0);
+});
+
+test('슬라이드 글자는 문자열 그대로 들어간다(HTML로 해석하지 않는다)', () => {
+	const tree = printView(deck);
+
+	assert.ok(texts(tree).includes('<script>alert(1)</script>'));
+	assert.equal(elements(tree).some((node) => node.tag === 'script'), false);
+});

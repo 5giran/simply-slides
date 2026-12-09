@@ -91,6 +91,11 @@ export function getSharedDeck(shareToken) {
 	return request('GET', `/api/p/${encodeURIComponent(shareToken)}`);
 }
 
+/** PDF 인쇄용 조회. 렌더링 토큰은 한 번만 쓸 수 있어서, 이 요청은 한 번만 성공한다. */
+export function getPrintDeck(renderToken) {
+	return request('GET', '/api/print', { token: renderToken });
+}
+
 /** 편집 토큰 하나 = 덱 하나. 이 토큰으로 할 수 있는 요청들. etag는 지금 덱 버전이다. */
 export function editApi(token) {
 	return {
@@ -107,6 +112,9 @@ export function editApi(token) {
 		completeImageUpload: (imageId) => request('POST', `/api/deck/images/${imageId}/complete`, { token }),
 		getImage: (imageId) => request('GET', `/api/deck/images/${imageId}`, { token }),
 		deleteImage: (etag, imageId) => request('DELETE', `/api/deck/images/${imageId}`, { token, ifMatch: etag }),
+		// PDF. 서버가 지금 저장된 덱 버전으로 만든다(If-Match 없음). 응답이 READY면 바로 받을 수 있고, 아니면 작업을 조회한다.
+		requestPdf: () => request('POST', '/api/deck/pdf', { token }),
+		getPdf: (jobId) => request('GET', `/api/deck/pdf/${jobId}`, { token }),
 	};
 }
 

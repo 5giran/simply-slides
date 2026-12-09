@@ -18,6 +18,8 @@ public class WebConfig implements WebMvcConfigurer {
 		registry.addViewController("/e").setViewName("forward:/edit.html");
 		// 공유 토큰은 읽기만 허용하므로 경로에 둔다. 토큰이 맞는지는 화면이 부르는 GET /api/p/{shareToken}이 판단한다.
 		registry.addViewController("/p/{shareToken}").setViewName("forward:/share.html");
+		// PDF 인쇄용 화면. 렌더링 토큰도 # 뒤에 있다. PDF를 만드는 크롬만 내부망 주소로 연다(바깥에서 오는 요청은 nginx가 막는다).
+		registry.addViewController("/print").setViewName("forward:/print.html");
 	}
 
 }

@@ -42,6 +42,8 @@ dependencies {
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-mysql")
 	testImplementation("org.testcontainers:testcontainers-minio")
+	// 테스트에서만 쓴다: 만들어진 PDF를 열어 쪽 수, 글자, 쪽 크기를 확인한다.
+	testImplementation("org.apache.pdfbox:pdfbox:3.0.7")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

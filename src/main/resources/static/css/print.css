@@ -1,0 +1,33 @@
+/* PDF 인쇄용 화면(/print). 슬라이드 한 장이 PDF 한 쪽이다. 슬라이드 자체의 모양은 slide.css 그대로다.
+   쪽 크기는 1280x720px(16:9)이고 여백이 없다. PDF를 만드는 쪽은 이 @page 크기를 그대로 따른다.
+   이 숫자는 서버의 PDF 요청(PdfRenderer)과 같아야 한다. */
+@page {
+	size: 1280px 720px;
+	margin: 0;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	background: #ffffff;
+}
+
+.print {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* 한 장이 정확히 한 쪽을 차지한다. 다음 장은 새 쪽에서 시작하고, 한 장이 두 쪽에 걸치지 않는다. */
+.print__page {
+	width: 1280px;
+	height: 720px;
+	overflow: hidden;
+	break-after: page;
+	break-inside: avoid;
+}
+
+.print__page:last-child {
+	break-after: auto;
+}
