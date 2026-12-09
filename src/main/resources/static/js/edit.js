@@ -6,8 +6,12 @@ import { ApiError, editApi, errorMessage } from './api.js';
 import { applyOrder, insertSlide, moveCells, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, rememberDeck, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
+import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
+import { imagePanelView, upsertImage } from './image-panel.js';
+import { ACCEPTED_TYPES, prepareFile, uploadImage, waitForImage } from './image-upload.js';
 import {
-	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, getField, layoutName, newContent, setField,
+	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, defaultImageField, getField, imageSlotKind, layoutName,
+	newContent, setField, setImage,
 } from './slide-content.js';
 import { openPlayer } from './player.js';
 import { slideTree } from './slide-render.js';
@@ -18,6 +22,10 @@ const state = {
 	status: 'loading', // 'loading' | 'ready' | 'invalid-token' | 'failed'
 	deck: null, // GET /api/deck 응답: { title, slides: [{ id, position, layout, content }], ... }
 	etag: null, // 지금 덱 버전(ETag). 다음 수정 요청의 If-Match로 보낸다
+	images: [], // 이 덱의 이미지(GET /api/deck의 images). 처리 결과를 조회해 덱과 따로 갱신한다
+	uploads: [], // 올리는 중인 파일: { key, step: 'queued' | 'preparing' | 'uploading' | 'waiting' | 'failed', message }
+	imageFailures: new Set(), // 이 화면을 연 뒤에 실패한 이미지의 ID. 패널이 이유를 문장으로 보여 준다
+	panel: null, // 열려 있는 이미지 패널: { slideId, field, create }. create는 새 장을 만드는 중일 때 { layout, text }
 	index: 0, // 보고 있는 슬라이드의 순서
 	view: 'slide', // 'slide'(한 장 편집) | 'overview'(전체보기)
 	movingId: null, // 전체보기에서 옮기려고 고른 슬라이드의 ID. 없으면 null
@@ -30,10 +38,16 @@ function render() {
 	const scrollY = window.scrollY;
 	mount(root, view(state));
 	window.scrollTo(0, scrollY);
+	renderPanel();
 }
 
 function currentSlide() {
 	return state.deck.slides[state.index];
+}
+
+// 슬라이드를 그릴 때 그리기 모듈에 넘기는 값. 이미지는 ID로 찾을 수 있게 넘긴다.
+function drawing(options = {}) {
+	return { images: imageMap(state.images), ...options };
 }
 
 // ── 서버와 맞추기 ──
@@ -41,7 +55,10 @@ function currentSlide() {
 async function load() {
 	const { data, etag } = await api.getDeck();
 	state.deck = data;
+	state.images = data.images ?? [];
 	state.etag = etag;
+	// 지난번에 처리 중이던 이미지가 있으면 이어서 결과를 기다린다.
+	watchProcessingImages();
 	state.status = 'ready';
 	state.index = Math.min(state.index, data.slides.length - 1);
 	// 다른 기기에서 받은 편집 링크로 열어도 이 기기의 목록에 기억한다.
@@ -168,7 +185,7 @@ function finishEditing(slot, slideId, field, value, original) {
 	}
 	// 고친 칸 하나만 다시 그린다. 화면 전체를 다시 그리면, 편집을 끝내게 한 그 탭(다른 칸이나 아래 버튼)의
 	// 대상 요소가 사라져서 탭이 무시된다.
-	const fresh = toDom(slideTree(slide, { editable: true }));
+	const fresh = toDom(slideTree(slide, drawing({ editable: true })));
 	const freshSlot = fresh.querySelector(`[data-field="${field}"]`);
 	const sameShape = fresh.querySelectorAll('[data-field]').length === slot.closest('.slide').querySelectorAll('[data-field]').length;
 	if (freshSlot && sameShape) {
@@ -207,19 +224,27 @@ async function openLayoutPicker() {
 	if (!choice) {
 		return;
 	}
-	// 필수 칸 하나를 먼저 받는다. 빈 슬라이드는 서버가 거부한다(레이아웃 규칙).
-	const text = await inputDialog({ title: choice.name, label: choice.first, okLabel: '만들기', okIcon: 'plus' });
-	if (text !== null) {
-		await addSlide(choice.layout, newContent(choice.layout, text));
+	// 필수 칸을 먼저 받는다. 빈 슬라이드는 서버가 거부한다(레이아웃 규칙).
+	let text = null;
+	if (choice.first) {
+		text = await inputDialog({ title: choice.name, label: choice.first, okLabel: choice.needsImage ? '사진 고르기' : '만들기', okIcon: choice.needsImage ? 'image' : 'plus' });
+		if (text === null) {
+			return;
+		}
 	}
+	if (choice.needsImage) {
+		// 사진이 필수인 레이아웃은 사진까지 고른 뒤에 만든다. 패널에서 사진을 누르면 pickImage가 슬라이드를 만든다.
+		await openImagePanel({ create: { layout: choice.layout, text } });
+		return;
+	}
+	await addSlide(choice.layout, newContent(choice.layout, text));
 }
 
-// 고르기 화면의 미리보기도 같은 그리기 모듈로 그린다. 사진이 필수인 레이아웃은 이미지 기능이 붙기 전까지 고를 수 없다.
+// 고르기 화면의 미리보기도 같은 그리기 모듈로 그린다.
 function layoutChoice(choice) {
-	return h('button', { type: 'button', class: 'layout-choice', disabled: choice.needsImage, onclick: (event) => closeDialog(event, choice.layout) }, [
+	return h('button', { type: 'button', class: 'layout-choice', onclick: (event) => closeDialog(event, choice.layout) }, [
 		h('span', { class: 'layout-choice__preview', 'aria-hidden': 'true' }, [slideTree({ layout: choice.layout, content: choice.sample })]),
 		h('span', { class: 'layout-choice__name' }, [choice.name]),
-		choice.needsImage && h('span', { class: 'button__note' }, ['준비 중']),
 	]);
 }
 
@@ -272,6 +297,234 @@ async function addItem() {
 		render();
 	}
 }
+
+// ── 이미지: 올리기와 처리 결과 ──
+// 이미지 처리는 덱 버전을 올리지 않는다. 그래서 이미지 목록은 수정 요청의 줄(mutate)과 따로 읽고 갱신한다.
+// 슬라이드에 사진을 넣는 것은 슬라이드 내용 수정이라 saveContent(mutate)를 거친다.
+
+// 결과를 기다리는 중인 이미지의 ID. 같은 이미지를 두 번 조회하지 않게 한다.
+const watching = new Set();
+// 파일은 한 장씩 줄여서 올린다. 큰 사진을 푸는 메모리가 한 장 몫으로 묶이고, 서버 대기열에도 한 장씩 들어간다.
+// 처리 결과는 기다리지 않고 다음 장으로 넘어간다.
+let uploadQueue = Promise.resolve();
+let uploadCount = 0;
+
+// 이미지 상태가 바뀐 뒤 다시 그린다. 글자를 고치는 중이면 슬라이드는 건드리지 않는다(입력 칸이 사라진다).
+function renderImages() {
+	if (state.status === 'ready' && !root.querySelector('.slot-input')) {
+		render();
+	}
+	else {
+		renderPanel();
+	}
+}
+
+/** 이미지 목록을 서버에서 다시 읽는다. 화면을 떠나 있던 사이에 끝난 처리 결과가 여기서 들어온다. */
+async function refreshImages() {
+	try {
+		const { data } = await api.listImages();
+		state.images = data;
+		watchProcessingImages();
+		renderImages();
+	}
+	catch {
+		// 목록을 못 읽어도 편집은 계속할 수 있다. 패널을 다시 열 때 또 읽는다.
+	}
+}
+
+function watchProcessingImages() {
+	state.images.filter((image) => image.status === 'PROCESSING').forEach((image) => watchImage(image.id));
+}
+
+/** 이미지 하나의 처리가 끝날 때까지 조회하고 결과를 목록에 반영한다. */
+async function watchImage(imageId) {
+	if (watching.has(imageId)) {
+		return;
+	}
+	watching.add(imageId);
+	try {
+		const image = await waitForImage(api, imageId);
+		// null이면 오래 기다려도 끝나지 않은 것이다. 처리 중으로 두고, 목록을 다시 읽을 때 이어서 기다린다.
+		if (image) {
+			if (image.status === 'FAILED') {
+				state.imageFailures.add(image.id);
+			}
+			// 같은 사진을 다시 올렸으면 응답의 id가 먼저 있던 이미지의 것이다. 요청한 ID의 줄은 없어진다.
+			state.images = upsertImage(state.images, imageId, image);
+		}
+	}
+	catch (error) {
+		watching.delete(imageId);
+		if (error instanceof ApiError && error.status === 401) {
+			return;
+		}
+		// 404: 합쳐진 기록이 사라졌다. 이 줄을 지우고 서버의 목록을 다시 읽는다(사진은 먼저 있던 이미지로 목록에 있다).
+		state.images = state.images.filter((image) => image.id !== imageId);
+		toast('사진 하나의 처리 결과를 확인하지 못해 목록을 다시 불러왔어요.');
+		await refreshImages();
+		return;
+	}
+	watching.delete(imageId);
+	renderImages();
+}
+
+/** 고른 파일들을 올리는 줄에 세운다. */
+function uploadFiles(files) {
+	for (const file of files) {
+		const upload = { key: ++uploadCount, step: 'queued', message: null };
+		state.uploads = [...state.uploads, upload];
+		uploadQueue = uploadQueue.then(() => uploadFile(upload, file));
+	}
+	renderPanel();
+}
+
+async function uploadFile(upload, file) {
+	const setStep = (step) => {
+		upload.step = step;
+		renderPanel();
+	};
+	try {
+		setStep('preparing');
+		const blob = await prepareFile(file);
+		const imageId = await uploadImage(api, blob, { onStep: setStep });
+		state.uploads = state.uploads.filter((candidate) => candidate !== upload);
+		state.images = upsertImage(state.images, imageId, { id: imageId, status: 'PROCESSING' });
+		watchImage(imageId);
+	}
+	catch (error) {
+		// 올리지 못한 이유를 패널에 문장으로 남긴다. 이 파일만 실패하고 다음 파일은 계속 올린다.
+		upload.step = 'failed';
+		upload.message = errorMessage(error);
+	}
+	renderPanel();
+}
+
+// ── 이미지 패널: 아래에서 올라오는 판. 출처 버튼 + 이 덱에서 쓴 이미지 ──
+
+/**
+ * 이미지 패널을 연다.
+ *
+ * @param field 사진을 넣을 칸의 경로. 없으면 지금 장의 기본 칸(구성원 페이지는 사진이 없는 첫 사람)
+ * @param create 새 장을 만드는 중이면 { layout, text }. 사진을 고르면 그 사진으로 슬라이드를 만든다
+ */
+async function openImagePanel({ field = null, create = null } = {}) {
+	const slide = create ? null : currentSlide();
+	state.panel = {
+		slideId: slide?.id ?? null,
+		field: slide ? field ?? defaultImageField(slide.layout, slide.content) : null,
+		create,
+	};
+	// 지난번에 보여 준 올리기 실패는 치운다.
+	state.uploads = state.uploads.filter((upload) => upload.step !== 'failed');
+	refreshImages();
+	await openDialog({
+		title: '이미지',
+		sheet: true,
+		body: [
+			// 파일 고르기는 다시 그려지는 곳 바깥에 둔다. 고르는 사이에 패널이 다시 그려져도 고른 파일을 잃지 않는다.
+			h('input', {
+				class: 'image-panel__file',
+				type: 'file',
+				accept: ACCEPTED_TYPES.join(','),
+				multiple: true,
+				hidden: true,
+				tabindex: '-1',
+				'aria-hidden': 'true',
+				onchange: (event) => {
+					uploadFiles([...event.currentTarget.files]);
+					event.currentTarget.value = ''; // 같은 파일을 다시 골라도 change가 일어나게 비운다
+				},
+			}),
+			h('div', { class: 'image-panel' }, [panelTree()]),
+		],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	state.panel = null;
+}
+
+function panelSlide() {
+	return state.deck.slides.find((slide) => slide.id === state.panel?.slideId) ?? null;
+}
+
+function panelTree() {
+	return imagePanelView({
+		slide: panelSlide(),
+		field: state.panel.field,
+		creating: state.panel.create && layoutName(state.panel.create.layout),
+		images: state.images,
+		uploads: state.uploads,
+		failures: state.imageFailures,
+	}, panelActions);
+}
+
+// 열려 있는 패널을 지금 상태로 다시 그린다. 키보드로 쓰는 사람이 자리를 잃지 않게 같은 버튼에 포커스를 돌려준다.
+function renderPanel() {
+	const host = document.querySelector('.image-panel');
+	if (!host || !state.panel) {
+		return;
+	}
+	const key = host.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+	mount(host, panelTree());
+	if (key) {
+		host.querySelector(`[data-key="${key}"]:not(:disabled)`)?.focus();
+	}
+}
+
+// 지금 칸의 이미지 칸 값을 바꿔 저장하고 슬라이드와 패널을 다시 그린다.
+function changeSlot(change) {
+	const slide = panelSlide();
+	const slot = slide && state.panel.field ? getField(slide.content, state.panel.field) : null;
+	if (!slot) {
+		return;
+	}
+	saveContent(slide, setImage(slide.content, state.panel.field, change(slot, imageSlotKind(slide.layout))));
+	render();
+}
+
+const panelActions = {
+	upload: (event) => event.currentTarget.closest('dialog').querySelector('.image-panel__file').click(),
+
+	selectField: (field) => {
+		state.panel.field = field;
+		renderPanel();
+	},
+
+	// 사진을 누르면 지금 칸에 넣고 패널을 닫는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만든다.
+	pick: (event, imageId) => {
+		const { create, field } = state.panel;
+		const slide = panelSlide();
+		if (!create && !field) {
+			toast('이 장에는 사진 칸이 없어요.');
+			return;
+		}
+		closeDialog(event, 'picked');
+		if (create) {
+			addSlide(create.layout, newContent(create.layout, create.text, { imageId }));
+			return;
+		}
+		const current = getField(slide.content, field);
+		if (current?.imageId !== imageId) {
+			// 사진을 바꾸면 보일 영역은 버린다(영역은 사진의 비율에 맞춰 만든 값이다). 표시 방식은 그대로 둔다.
+			saveContent(slide, setImage(slide.content, field, current?.fit ? { imageId, fit: current.fit } : { imageId }));
+			render();
+		}
+	},
+
+	// 표시 방식. 전체 보이기로 바꿔도 보일 영역은 남겨서, 채우기로 돌아오면 고른 위치가 그대로다.
+	setFit: (fit) => changeSlot((slot) => ({ ...slot, fit })),
+
+	// 기준점 버튼: 이미지와 칸의 비율로 보일 영역(0~1 비율)을 만들어 저장한다.
+	setAnchor: (anchor) => changeSlot((slot, kind) => {
+		const ratio = imageRatio(imageMap(state.images).get(slot.imageId));
+		return ratio === null ? slot : { ...slot, crop: anchorCrop(anchor, ratio, SLOT_RATIOS[kind]) };
+	}),
+
+	remove: () => {
+		const slide = panelSlide();
+		saveContent(slide, setImage(slide.content, state.panel.field, null));
+		render();
+	},
+};
 
 // ── 전체보기: 탭 = 이동, 길게 누르기 = 옮기기·삭제 ──
 
@@ -369,6 +622,7 @@ function play() {
 	root.hidden = true;
 	openPlayer({
 		slides: state.deck.slides,
+		images: imageMap(state.images),
 		index: state.index,
 		fullscreen: true,
 		onExit: (index) => {
@@ -478,14 +732,14 @@ function view({ status, deck, index, view: screen, movingId }) {
 		screen === 'overview'
 			? overview(deck, index, movingId)
 			: h('main', { class: 'stage' }, [
-				h('div', { class: 'stage__slide' }, [slideTree(slide, { editable: true })]),
+				h('div', { class: 'stage__slide' }, [slideTree(slide, drawing({ editable: true }))]),
 				h('p', { class: 'stage__caption' }, [`${index + 1} / ${deck.slides.length} · ${layoutName(slide.layout)}`]),
 			]),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
 		h('nav', { class: 'bottombar' }, [
 			button({ icon: 'grid', label: '전체보기', 'aria-pressed': String(screen === 'overview'), onclick: openOverview }),
 			button({ icon: 'plus', label: '새 장', onclick: openLayoutPicker }),
-			button({ icon: 'image', label: '이미지', note: '준비 중', disabled: true }),
+			button({ icon: 'image', label: '이미지', onclick: () => openImagePanel() }),
 			button({ icon: 'play', label: '재생', onclick: play }),
 		]),
 	]);
@@ -516,7 +770,7 @@ function thumbnail(slide, current, moving) {
 		'aria-label': `${slide.position + 1}번째 장, ${layoutName(slide.layout)}`,
 		disabled: moving, // 옮기는 중에는 빈 칸만 누를 수 있다
 	}, [
-		h('span', { class: 'thumb__slide', 'aria-hidden': 'true' }, [slideTree(slide)]),
+		h('span', { class: 'thumb__slide', 'aria-hidden': 'true' }, [slideTree(slide, drawing({ slideVw: 50, lazy: true }))]),
 		!moving && h('span', { class: 'thumb__number', 'aria-hidden': 'true' }, [String(slide.position + 1)]),
 	]);
 }
@@ -548,6 +802,12 @@ root.addEventListener('click', (event) => {
 	const slot = event.target.closest('.stage__slide [data-field]');
 	if (slot && !slot.querySelector('.slot-input')) {
 		startEditing(slot);
+		return;
+	}
+	// 슬라이드 위의 이미지 칸 → 그 칸에 넣을 사진을 고른다
+	const imageSlot = event.target.closest('.stage__slide [data-image]');
+	if (imageSlot) {
+		openImagePanel({ field: imageSlot.dataset.image });
 		return;
 	}
 	// 슬라이드 위의 + 버튼
@@ -626,6 +886,17 @@ root.addEventListener('keydown', (event) => {
 	if (event.key === 'Enter' && event.target.matches('.stage__slide [data-field]')) {
 		event.preventDefault();
 		startEditing(event.target);
+	}
+	else if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('.stage__slide [data-image]')) {
+		event.preventDefault();
+		openImagePanel({ field: event.target.dataset.image });
+	}
+});
+
+// 다른 앱에 갔다가 돌아오면, 처리 중이던 이미지의 결과를 다시 읽는다(화면이 가려진 동안에는 조회가 느려지거나 멈춘다).
+document.addEventListener('visibilitychange', () => {
+	if (document.visibilityState === 'visible' && state.status === 'ready' && state.images.some((image) => image.status === 'PROCESSING')) {
+		refreshImages();
 	}
 });
 

@@ -4,6 +4,7 @@
 // 크기는 CSS(slide.css)가 슬라이드 폭에 비례해 정한다. 여기서는 구조와 class만 정한다.
 
 import { h } from './dom.js';
+import { SLOT_RATIOS, imageBox, imageRatio, imageSources, safeColor } from './image-fit.js';
 
 // 강조 글자의 크기 단계를 나누는 글자 수. 글자 수 상한이 없어서, 길면 한 단계씩 작게 그린다.
 // 화면에서 재지 않고 글자 수로만 정한다. 같은 내용은 어느 화면에서든(PDF도) 같은 크기가 된다.
@@ -20,77 +21,114 @@ const PLACEHOLDERS = {
 	description: '설명 한 줄',
 };
 
+// 편집 모드에서 사진이 보이지 않는 이미지 칸에 적는 안내.
+const IMAGE_HINTS = {
+	empty: '사진 넣기',
+	pending: '사진을 처리하고 있어요',
+	missing: '사진을 불러올 수 없어요',
+};
+
+// 이미지 칸의 종류(image-fit.js SLOT_RATIOS의 키) → slide.css에서 그 칸의 자리와 크기를 정하는 class.
+const IMAGE_SLOT_CLASSES = {
+	cover: 'cover__image',
+	member: 'member__photo',
+	'full-photo': 'full-photo__image',
+	'photo-text': 'photo-text__image',
+};
+
 /**
  * 슬라이드 한 장을 그린다.
  *
  * @param slide { layout, content } (API 응답의 슬라이드 그대로)
- * @param options.editable true면 편집 화면용: 글자 칸에 data-field가 붙고, 빈 선택 칸과 추가 버튼이 보인다
+ * @param options.editable true면 편집 화면용: 글자 칸에 data-field, 이미지 칸에 data-image가 붙고, 빈 선택 칸과 추가 버튼이 보인다
+ * @param options.images 이 덱의 이미지(ID → API 응답의 이미지 하나, image-fit.js imageMap). 없으면 이미지 칸은 빈 칸이다
+ * @param options.slideVw 슬라이드가 화면 폭의 몇 %로 그려지는가. 브라우저가 받을 이미지 크기를 고르는 기준이 된다
+ * @param options.lazy true면 이미지를 화면에 가까워질 때 받는다(썸네일, 스크롤 보기의 먼 장)
  */
-export function slideTree(slide, { editable = false } = {}) {
+export function slideTree(slide, { editable = false, images = null, slideVw = 100, lazy = false } = {}) {
 	const content = slide.content ?? {};
 	const draw = LAYOUTS[slide.layout];
-	const body = draw ? draw(content, editable) : h('div', { class: 'slide__body' });
+	const body = draw ? draw(content, { editable, images, slideVw, lazy }) : h('div', { class: 'slide__body' });
 	return h('div', { class: 'slide', 'data-layout': slide.layout }, [body]);
+}
+
+/**
+ * 이 슬라이드가 그릴 <img>들(트리). 재생 화면이 다음 장의 이미지를 미리 받을 때 쓴다.
+ * slideTree가 만드는 것과 같은 주소·sizes라서, 미리 받은 파일이 그 장을 그릴 때 그대로 쓰인다.
+ */
+export function slideImages(slide, options) {
+	const found = [];
+	const visit = (node) => {
+		if (typeof node === 'string') {
+			return;
+		}
+		if (node.tag === 'img') {
+			found.push(node);
+		}
+		node.children.forEach(visit);
+	};
+	visit(slideTree(slide, { ...options, editable: false, lazy: false }));
+	return found;
 }
 
 // docs/spec.md 레이아웃 표와 같은 순서.
 const LAYOUTS = {
-	FRONT_COVER: (c, editable) => body('cover', [
-		backgroundImage(c.image),
-		textSlot('title', c.title, { class: 'cover__title', emphasis: true, multiline: true, editable }),
-		textSlot('subtitle', c.subtitle, { class: 'cover__sub', placeholder: PLACEHOLDERS.subtitle, editable }),
+	FRONT_COVER: (c, ctx) => body('cover', [
+		backgroundImage(c.image, ctx),
+		textSlot('title', c.title, { class: 'cover__title', emphasis: true, multiline: true, editable: ctx.editable }),
+		textSlot('subtitle', c.subtitle, { class: 'cover__sub', placeholder: PLACEHOLDERS.subtitle, editable: ctx.editable }),
 	]),
 
-	BACK_COVER: (c, editable) => body('cover', [
-		backgroundImage(c.image),
-		textSlot('message', c.message, { class: 'cover__title', emphasis: true, multiline: true, editable }),
-		textSlot('contact', c.contact, { class: 'cover__sub', placeholder: PLACEHOLDERS.contact, editable }),
+	BACK_COVER: (c, ctx) => body('cover', [
+		backgroundImage(c.image, ctx),
+		textSlot('message', c.message, { class: 'cover__title', emphasis: true, multiline: true, editable: ctx.editable }),
+		textSlot('contact', c.contact, { class: 'cover__sub', placeholder: PLACEHOLDERS.contact, editable: ctx.editable }),
 	]),
 
-	TEAM: (c, editable) => {
+	TEAM: (c, ctx) => {
 		const members = c.members ?? [];
 		return body('team-page', [
 			h('div', { class: 'team', 'data-count': String(members.length) }, [
 				...members.map((member, i) => h('div', { class: 'member' }, [
-					imageSlot('member__photo'),
-					textSlot(`members.${i}.name`, member?.name, { class: 'member__name', editable }),
-					textSlot(`members.${i}.role`, member?.role, { class: 'member__role', placeholder: PLACEHOLDERS.role, editable }),
+					imageSlot('member', `members.${i}.image`, member?.image, ctx),
+					textSlot(`members.${i}.name`, member?.name, { class: 'member__name', editable: ctx.editable }),
+					textSlot(`members.${i}.role`, member?.role, { class: 'member__role', placeholder: PLACEHOLDERS.role, editable: ctx.editable }),
 				])),
 			]),
 			// 6명이 차도 버튼은 남긴다. 7명째를 누르면 화면이 "다음 장에 이어 만들까요?"를 묻는다.
-			editable && addButton('add-member', '구성원 추가'),
+			ctx.editable && addButton('add-member', '구성원 추가'),
 		]);
 	},
 
-	AGENDA: (c, editable) => {
+	AGENDA: (c, ctx) => {
 		const items = c.items ?? [];
 		return body('agenda-page', [
 			h('ol', { class: 'agenda', 'data-count': String(items.length) }, items.map((item, i) => (
-				h('li', { class: 'agenda__item' }, [textSlot(`items.${i}`, item, { class: 'agenda__text', editable })])
+				h('li', { class: 'agenda__item' }, [textSlot(`items.${i}`, item, { class: 'agenda__text', editable: ctx.editable })])
 			))),
-			editable && items.length < 7 && addButton('add-item', '항목 추가'),
+			ctx.editable && items.length < 7 && addButton('add-item', '항목 추가'),
 		]);
 	},
 
-	STATEMENT: (c, editable) => body('statement', [
-		textSlot('text', c.text, { class: 'statement__text', emphasis: true, multiline: true, editable }),
+	STATEMENT: (c, ctx) => body('statement', [
+		textSlot('text', c.text, { class: 'statement__text', emphasis: true, multiline: true, editable: ctx.editable }),
 	]),
 
-	FULL_PHOTO: (c, editable) => body('full-photo', [
-		imageSlot('full-photo__image'),
-		textSlot('caption', c.caption, { class: 'full-photo__caption', placeholder: PLACEHOLDERS.caption, editable }),
+	FULL_PHOTO: (c, ctx) => body('full-photo', [
+		imageSlot('full-photo', 'image', c.image, ctx),
+		textSlot('caption', c.caption, { class: 'full-photo__caption', placeholder: PLACEHOLDERS.caption, editable: ctx.editable }),
 	]),
 
-	PHOTO_TEXT: (c, editable) => body('photo-text', [
-		imageSlot('photo-text__image'),
+	PHOTO_TEXT: (c, ctx) => body('photo-text', [
+		imageSlot('photo-text', 'image', c.image, ctx),
 		h('div', { class: 'photo-text__body' }, [
-			textSlot('text', c.text, { class: 'photo-text__text', emphasis: true, multiline: true, editable }),
+			textSlot('text', c.text, { class: 'photo-text__text', emphasis: true, multiline: true, editable: ctx.editable }),
 		]),
 	]),
 
-	BIG_NUMBER: (c, editable) => body('big-number', [
-		textSlot('number', c.number, { class: 'big-number__number', emphasis: true, fitSteps: NUMBER_FIT_STEPS, editable }),
-		textSlot('description', c.description, { class: 'big-number__desc', placeholder: PLACEHOLDERS.description, editable }),
+	BIG_NUMBER: (c, ctx) => body('big-number', [
+		textSlot('number', c.number, { class: 'big-number__number', emphasis: true, fitSteps: NUMBER_FIT_STEPS, editable: ctx.editable }),
+		textSlot('description', c.description, { class: 'big-number__desc', placeholder: PLACEHOLDERS.description, editable: ctx.editable }),
 	]),
 };
 
@@ -137,14 +175,80 @@ function fitStep(text, steps) {
 	return step === -1 ? steps.length + 1 : step + 1;
 }
 
-/** 이미지 칸. 이미지 기능이 붙기 전까지는 빈 칸으로 그린다. */
-function imageSlot(className) {
-	return h('div', { class: `image-slot ${className}` });
+/**
+ * 이미지 칸 하나.
+ * - 칸의 자리와 크기는 CSS(slide.css)가 레이아웃마다 정해 둔다. 이미지가 오기 전에도, 오지 않아도 자리는 그대로다.
+ * - 그릴 수 있는 이미지(READY)면 <img>를 넣는다. 처리 중이거나 실패했거나 목록에 없으면 빈 칸이다.
+ * - 편집 모드에서는 칸을 눌러 이미지 패널을 연다(data-image = 내용에서 이 칸의 경로. 예: image, members.0.image).
+ *
+ * @param kind 칸의 종류(IMAGE_SLOT_CLASSES의 키)
+ * @param field 슬라이드 내용에서 이 칸의 경로
+ * @param slot 내용의 이미지 칸({ imageId, fit?, crop? }). 비어 있으면 undefined
+ */
+function imageSlot(kind, field, slot, ctx) {
+	const image = slot?.imageId === undefined || slot?.imageId === null ? null : ctx.images?.get(slot.imageId);
+	const sources = image ? imageSources(image, kind, ctx.slideVw) : null;
+	const state = sources ? 'filled' : imageSlotState(slot, image);
+	const attrs = { class: `image-slot ${IMAGE_SLOT_CLASSES[kind]} image-slot--${state}` };
+	if (ctx.editable) {
+		attrs['data-image'] = field;
+		attrs.role = 'button';
+		attrs.tabindex = '0';
+		attrs['aria-label'] = sources ? '사진 바꾸기' : IMAGE_HINTS[state];
+	}
+	if (sources) {
+		return h('div', attrs, [imageElement(kind, slot, image, sources, ctx.lazy)]);
+	}
+	return h('div', attrs, [ctx.editable && h('span', { class: 'image-slot__hint' }, [IMAGE_HINTS[state]])]);
+}
+
+// 사진이 보이지 않는 칸의 사정: 비어 있음 / 아직 처리 중 / 쓸 수 없음(실패했거나 목록에 없음).
+function imageSlotState(slot, image) {
+	if (slot?.imageId === undefined || slot?.imageId === null) {
+		return 'empty';
+	}
+	return image?.status === 'UPLOADING' || image?.status === 'PROCESSING' ? 'pending' : 'missing';
+}
+
+/**
+ * <img> 하나. 서버가 준 값은 image-fit.js의 검사를 통과한 것만 여기까지 온다.
+ * - width·height: 파일이 오기 전에 브라우저가 비율을 알게 한다
+ * - 대표 색(--image-color): 파일이 오기 전에 이미지 자리에 깔린다
+ * - 자리(--image-x·y·width·height): 표시 방식과 보일 영역을 칸 안의 상자로 바꾼 값(image-fit.js imageBox)
+ * 구성원 사진은 채우기 고정이다(docs/spec.md "이미지 칸").
+ */
+function imageElement(kind, slot, image, sources, lazy) {
+	const box = imageBox(kind === 'member' ? { ...slot, fit: 'COVER' } : slot, imageRatio(image), SLOT_RATIOS[kind]);
+	const cssVars = { '--image-x': box.x, '--image-y': box.y, '--image-width': box.width, '--image-height': box.height };
+	const color = safeColor(image.dominantColor);
+	if (color) {
+		cssVars['--image-color'] = color;
+	}
+	return h('img', {
+		class: 'image-slot__img',
+		alt: '',
+		// sizes와 srcset을 src보다 먼저 적는다. 속성이 붙는 순서대로 브라우저가 읽어도 src를 먼저 받는 일이 없다.
+		sizes: sources.sizes,
+		srcset: sources.srcset,
+		src: sources.src,
+		width: sources.width,
+		height: sources.height,
+		loading: lazy ? 'lazy' : null,
+		decoding: 'async',
+		draggable: 'false',
+		onload: markLoaded,
+		cssVars,
+	});
+}
+
+/** <img>의 onload에 건다. 파일이 다 오면 깔아 둔 대표 색을 걷는다. 투명한 곳이 있는 PNG 뒤로 색이 비치지 않게 한다. */
+export function markLoaded(event) {
+	event.currentTarget.classList.add('is-loaded');
 }
 
 /** 표지의 배경 사진(선택 칸). 사진이 있을 때만 자리를 그린다. */
-function backgroundImage(image) {
-	return image ? imageSlot('cover__image') : null;
+function backgroundImage(slot, ctx) {
+	return slot ? imageSlot('cover', 'image', slot, ctx) : null;
 }
 
 function addButton(action, label) {

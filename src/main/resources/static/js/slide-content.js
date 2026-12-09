@@ -7,13 +7,13 @@ export const MAX_TEAM_MEMBERS = 6;
 /**
  * 레이아웃 고르기에 나오는 것(docs/spec.md "화면"): 강조 레이아웃 4개 + 구성원·목차. 표지는 덱마다 고정이라 없다.
  * - first: 만들 때 먼저 받는 필수 칸의 이름
- * - needsImage: 사진이 필수인 레이아웃. 이미지 기능이 붙기 전까지는 고를 수 없다
+ * - needsImage: 사진이 필수인 레이아웃. 사진을 고른 뒤에 슬라이드를 만든다(서버가 사진 없는 저장을 400으로 거절한다)
  * - sample: 고르기 화면의 미리보기에 그릴 내용
  */
 export const LAYOUT_CHOICES = [
 	{ layout: 'STATEMENT', group: 'emphasis', name: '한 문장', first: '강조할 문장', sample: { text: '한 장에 하나만' } },
 	{ layout: 'FULL_PHOTO', group: 'emphasis', name: '사진 꽉', needsImage: true, sample: {} },
-	{ layout: 'PHOTO_TEXT', group: 'emphasis', name: '사진+글', needsImage: true, sample: { text: '글' } },
+	{ layout: 'PHOTO_TEXT', group: 'emphasis', name: '사진+글', first: '강조할 글', needsImage: true, sample: { text: '글' } },
 	{ layout: 'BIG_NUMBER', group: 'emphasis', name: '큰 숫자', first: '강조할 숫자', sample: { number: '87%', description: '설명 한 줄' } },
 	{ layout: 'TEAM', group: 'structure', name: '구성원', first: '첫 구성원의 이름', sample: { members: [{ name: '이름' }, { name: '이름' }, { name: '이름' }] } },
 	{ layout: 'AGENDA', group: 'structure', name: '목차', first: '첫 항목', sample: { items: ['배경', '문제', '해결'] } },
@@ -29,10 +29,17 @@ export function layoutName(layout) {
 	return LAYOUT_NAMES[layout] ?? layout;
 }
 
-/** 새 슬라이드의 내용: 레이아웃의 필수 칸 하나를 채운 모양. */
-export function newContent(layout, text) {
+/**
+ * 새 슬라이드의 내용: 레이아웃의 필수 칸만 채운 모양.
+ *
+ * @param text 필수 글자 칸의 값(사진 꽉에는 없다)
+ * @param image 사진이 필수인 레이아웃의 이미지 칸({ imageId })
+ */
+export function newContent(layout, text, image) {
 	switch (layout) {
 		case 'STATEMENT': return { text };
+		case 'FULL_PHOTO': return { image };
+		case 'PHOTO_TEXT': return { image, text };
 		case 'BIG_NUMBER': return { number: text };
 		case 'TEAM': return { members: [{ name: text }] };
 		case 'AGENDA': return { items: [text] };
@@ -102,4 +109,66 @@ export function addTeamMember(content, name) {
 
 export function addAgendaItem(content, text) {
 	return { ...content, items: [...(content.items ?? []), text] };
+}
+
+// ── 이미지 칸 ──
+
+// 레이아웃의 이미지 칸: 종류(image-fit.js SLOT_RATIOS의 키)와 필수 여부(docs/spec.md 레이아웃 표).
+const IMAGE_SLOTS = {
+	FRONT_COVER: { kind: 'cover', required: false },
+	BACK_COVER: { kind: 'cover', required: false },
+	TEAM: { kind: 'member', required: false },
+	FULL_PHOTO: { kind: 'full-photo', required: true },
+	PHOTO_TEXT: { kind: 'photo-text', required: true },
+};
+
+/** 이 레이아웃의 이미지 칸 종류. 이미지 칸이 없는 레이아웃이면 null. */
+export function imageSlotKind(layout) {
+	return IMAGE_SLOTS[layout]?.kind ?? null;
+}
+
+/** 사진이 필수인 레이아웃인가. 필수 칸의 사진은 바꿀 수만 있고 뺄 수 없다. */
+export function imageRequired(layout) {
+	return IMAGE_SLOTS[layout]?.required ?? false;
+}
+
+/**
+ * [이미지] 버튼을 눌렀을 때 사진이 들어갈 칸의 경로(getField·setImage에 쓰는 것과 같다).
+ * 구성원 페이지는 아직 사진이 없는 첫 사람, 모두 있으면 첫 사람이다. 이미지 칸이 없는 레이아웃이면 null.
+ */
+export function defaultImageField(layout, content) {
+	const kind = imageSlotKind(layout);
+	if (kind === null) {
+		return null;
+	}
+	if (kind !== 'member') {
+		return 'image';
+	}
+	const members = content.members ?? [];
+	const empty = members.findIndex((member) => !member?.image);
+	return members.length === 0 ? null : `members.${empty === -1 ? 0 : empty}.image`;
+}
+
+/**
+ * 이미지 칸 하나를 바꾼 새 내용. slot이 null이면 그 칸에서 사진을 뺀다.
+ *
+ * @param field 'image' 또는 'members.{순서}.image'
+ * @param slot { imageId, fit?, crop? }
+ */
+export function setImage(content, field, slot) {
+	const [key, index] = field.split('.');
+	if (key === 'members') {
+		const members = [...(content.members ?? [])];
+		members[Number(index)] = withImage(members[Number(index)] ?? {}, slot);
+		return { ...content, members };
+	}
+	return withImage(content, slot);
+}
+
+function withImage(object, slot) {
+	if (slot === null) {
+		const { image: removed, ...rest } = object;
+		return rest;
+	}
+	return { ...object, image: slot };
 }

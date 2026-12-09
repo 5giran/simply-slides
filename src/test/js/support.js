@@ -43,6 +43,12 @@ export function fakeDocument() {
 		listeners: {},
 		properties: {},
 		childNodes: [],
+		style: {
+			properties: {},
+			setProperty(name, value) {
+				this.properties[name] = value;
+			},
+		},
 		setAttribute(name, value) {
 			this.attributes[name] = value;
 		},
@@ -58,6 +64,7 @@ export function fakeDocument() {
 	});
 	return {
 		createElement: (tag) => element(tag),
+		createElementNS: (namespace, tag) => element(tag),
 		createTextNode: (text) => ({ textNode: text }),
 	};
 }

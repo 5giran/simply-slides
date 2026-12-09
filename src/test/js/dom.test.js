@@ -37,6 +37,32 @@ test('style 속성은 거부한다(인라인 스타일을 막는 CSP에서 깨�
 	assert.throws(() => toDom(h('div', { style: 'color: red' }, []), fakeDocument()));
 });
 
+test('요소마다 다른 모양은 허용 목록의 CSS 변수로만, 값을 검사한 뒤 CSSOM으로 넣는다', () => {
+	const element = toDom(h('img', { class: 'photo', cssVars: { '--image-color': '#3a5f7d', '--image-x': -0.25, '--image-width': 1.5 } }, []), fakeDocument());
+
+	assert.deepEqual(element.style.properties, { '--image-color': '#3a5f7d', '--image-x': '-0.25', '--image-width': '1.5' });
+	// style 속성 문자열은 만들지 않는다
+	assert.deepEqual(element.attributes, { class: 'photo' });
+});
+
+test('허용 목록에 없는 CSS 속성이나 변수는 거부한다', () => {
+	for (const name of ['background', 'background-image', '--anything', 'position', '__proto__']) {
+		assert.throws(() => toDom(h('div', { cssVars: { [name]: '#000000' } }, []), fakeDocument()), name);
+	}
+});
+
+test('CSS 변수의 값은 #rrggbb 색이나 숫자만 받는다', () => {
+	const bad = {
+		'--image-color': ['red', '#fff', 'url(https://evil.example/x)', '#000000; background: url(https://evil.example/x)', 0],
+		'--image-x': ['0', '10px', 'calc(1px)', NaN, Infinity, null],
+	};
+	for (const [name, values] of Object.entries(bad)) {
+		for (const value of values) {
+			assert.throws(() => toDom(h('div', { cssVars: { [name]: value } }, []), fakeDocument()), `${name}: ${value}`);
+		}
+	}
+});
+
 test('값이 false나 null인 속성은 붙이지 않고, true는 값 없는 속성이 된다', () => {
 	const element = toDom(h('button', { disabled: true, hidden: false, title: null }, []), fakeDocument());
 

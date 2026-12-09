@@ -370,6 +370,17 @@ p {
 	outline-offset: 0.6cqi;
 }
 
+/* 이미지 칸: 누르면 이미지 패널이 열린다. 칸이 슬라이드 가장자리에 붙어 있어서 표시는 칸 안쪽에 그린다. */
+.stage__slide [data-image] {
+	cursor: pointer;
+}
+
+.stage__slide [data-image]:hover,
+.stage__slide [data-image]:focus-visible {
+	outline: 1px dashed var(--slide-ghost);
+	outline-offset: -0.6cqi;
+}
+
 .notice {
 	display: flex;
 	flex-direction: column;
@@ -418,6 +429,124 @@ p {
 .layout-choice__preview {
 	display: block;
 	pointer-events: none;
+}
+
+/* ── 이미지 패널: 출처 버튼 + 이 덱에서 쓴 이미지 ── */
+.image-panel__body,
+.image-panel__group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+
+.image-panel__group {
+	gap: var(--space-1);
+}
+
+.image-panel__label {
+	color: var(--text-dim);
+	font-size: 14px;
+}
+
+/* 지금 장의 미리보기. 판이 슬라이드를 가리므로 고친 결과를 판 안에서 보여 준다. */
+.image-panel__preview {
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	overflow: hidden;
+	pointer-events: none;
+}
+
+/* 같은 종류의 버튼을 한 줄에 같은 폭으로 */
+.button-row {
+	display: grid;
+	grid-auto-columns: 1fr;
+	grid-auto-flow: column;
+	gap: var(--space-1);
+}
+
+.button-row .button {
+	min-width: 0;
+	padding: var(--space-1);
+}
+
+/* 개수가 정해지지 않은 버튼(구성원 이름)은 줄을 바꿔 가며 놓는다. */
+.button-row--wrap {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+.image-notices {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* 올리지 못한 이유. 빨강은 삭제에만 쓰므로 테두리로만 구분한다. */
+.image-notice {
+	padding: var(--space-1) var(--space-2);
+	border: 1px dashed var(--line);
+	border-radius: var(--radius);
+	font-size: 14px;
+}
+
+.image-grid {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* 칸은 정사각형으로 고정한다. 사진이 늦게 와도 격자가 밀리지 않는다. */
+.image-tile {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	aspect-ratio: 1;
+	padding: var(--space-1);
+	border: 2px solid transparent;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--bg);
+	color: var(--text-dim);
+	font: inherit;
+	font-size: 14px;
+	text-align: center;
+}
+
+button.image-tile {
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+/* 지금 칸에 든 사진 */
+.image-tile[aria-pressed="true"] {
+	border-color: var(--accent);
+}
+
+.image-tile--status {
+	border: 1px dashed var(--line);
+}
+
+/* 파일이 오기 전에는 대표 색이 보인다(js/dom.js의 cssVars 통로로 온 값). */
+.image-tile__img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	background-color: var(--image-color, var(--surface));
+}
+
+/* 다 받은 뒤에는 색을 걷는다(투명한 곳이 있는 이미지 뒤로 비치지 않게). */
+.image-tile__img.is-loaded {
+	background-color: transparent;
 }
 
 /* ── 전체보기: 2열 격자 ── */
