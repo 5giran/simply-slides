@@ -31,6 +31,9 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 	// 이 덱이 이 파일을 이미 쓰고 있는가(uk_deck_image_deck_file). 같은 덱에 같은 사진을 다시 올렸을 때 먼저 있던 행을 찾는다.
 	Optional<DeckImage> findByDeckIdAndImageFile(Long deckId, ImageFile imageFile);
 
+	// PDF 요청 때 "처리 중인 이미지가 있나"를 본다. idx_deck_image_deck_status의 두 칸을 그대로 쓴다.
+	boolean existsByDeckIdAndStatus(Long deckId, ImageStatus status);
+
 	// 덱당 이미지 수 상한을 볼 때 쓴다. 상태와 무관하게 센다(idx_deck_image_deck_status의 앞 칸).
 	long countByDeckId(Long deckId);
 

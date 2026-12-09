@@ -1,9 +1,11 @@
 package com.simplyslides;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.testcontainers.Testcontainers;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MinIOContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -18,6 +20,9 @@ import org.testcontainers.utility.DockerImageName;
 public class TestcontainersConfiguration {
 
 	static final int GOTENBERG_PORT = 3000;
+
+	/** 컨테이너 안에서 이 컴퓨터(테스트가 도는 호스트)를 가리키는 이름. Testcontainers.exposeHostPorts로 연 포트만 닿는다. */
+	public static final String HOST_FROM_CONTAINER = "host.testcontainers.internal";
 
 	public static final String PRIVATE_BUCKET = "private";
 
@@ -63,11 +68,33 @@ public class TestcontainersConfiguration {
 
 	// Gotenberg는 Testcontainers 전용 모듈이 없어서 GenericContainer로 띄운다.
 	// LibreOffice가 빠진 chromium 전용 이미지를 쓴다(HTML → PDF만 필요).
+	// 설정은 compose.yaml과 같게 둔다. 다른 것은 허용 목록의 주소뿐이다(운영은 app과 이미지 주소, 테스트는 호스트).
 	@Bean
 	GenericContainer<?> gotenbergContainer() {
 		return new GenericContainer<>(DockerImageName.parse("gotenberg/gotenberg:9.11-chromium"))
 			.withExposedPorts(GOTENBERG_PORT)
+			.withEnv("API_TIMEOUT", "65s")
+			.withEnv("CHROMIUM_MAX_CONCURRENCY", "1")
+			.withEnv("CHROMIUM_ALLOW_LIST", "^http://host\\.testcontainers\\.internal:\\d+/")
+			// 크롬이 호스트에서 도는 앱과 MinIO에 닿아야 한다(운영에서는 같은 compose 내부망이다).
+			.withAccessToHost(true)
 			.waitingFor(Wait.forHttp("/health").forPort(GOTENBERG_PORT).forStatusCode(200));
+	}
+
+	// 앱이 Gotenberg를 부르는 주소와, Gotenberg의 크롬이 이미지를 받는 주소.
+	// 크롬이 우리 앱을 여는 주소(app.pdf.app-base-url)는 실제 포트로 띄우는 테스트(PdfRenderTests)가 직접 넣는다.
+	@Bean
+	DynamicPropertyRegistrar pdfProperties(@Qualifier("gotenbergContainer") GenericContainer<?> gotenberg,
+			MinIOContainer minio) {
+		return registry -> {
+			registry.add("app.pdf.gotenberg-url",
+					() -> "http://" + gotenberg.getHost() + ":" + gotenberg.getMappedPort(GOTENBERG_PORT));
+			registry.add("app.pdf.image-base-url", () -> {
+				int minioPort = minio.getMappedPort(9000);
+				Testcontainers.exposeHostPorts(minioPort);
+				return "http://" + HOST_FROM_CONTAINER + ":" + minioPort + "/" + PUBLIC_BUCKET;
+			});
+		};
 	}
 
 }

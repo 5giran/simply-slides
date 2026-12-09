@@ -18,7 +18,7 @@ import com.simplyslides.auth.Tokens;
 
 /**
  * 통합 테스트가 함께 쓰는 준비 코드. 덱은 실제 API로 만들고,
- * 이 PR에 아직 API가 없는 것(이미지, PDF 작업)은 행을 직접 넣는다.
+ * API로 만들기 번거로운 상태(처리가 끝난 이미지, 끊긴 PDF 작업)는 행을 직접 넣는다.
  */
 public class DeckApi {
 
@@ -154,10 +154,17 @@ public class DeckApi {
 	}
 
 	public void insertPdfExport(long deckId, long deckVersion) {
+		insertPdfExport(deckId, deckVersion, "QUEUED");
+	}
+
+	/** PDF 작업 행을 직접 넣는다(서버가 재시작으로 끊긴 작업을 만들 때 쓴다). 작업 ID를 돌려준다. */
+	public long insertPdfExport(long deckId, long deckVersion, String status) {
 		jdbcTemplate.update("""
 				INSERT INTO pdf_export (deck_id, deck_version, status, created_at, updated_at)
-				VALUES (?, ?, 'QUEUED', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
-				""", deckId, deckVersion);
+				VALUES (?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+				""", deckId, deckVersion, status);
+		return jdbcTemplate.queryForObject("SELECT id FROM pdf_export WHERE deck_id = ? AND deck_version = ?",
+				Long.class, deckId, deckVersion);
 	}
 
 	public int count(String table, long deckId) {
