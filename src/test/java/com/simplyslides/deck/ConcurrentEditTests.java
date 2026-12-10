@@ -78,6 +78,31 @@ class ConcurrentEditTests {
 		assertThat(api.count("deck_image", deck.id())).isEqualTo(1);
 	}
 
+	// CDN은 응답을 압축하면서 ETag를 약한 표시로 바꾼다("3" → W/"3"). 브라우저는 받은 값을 그대로 If-Match로 돌려보낸다.
+	@Test
+	void If_Match의_덱_버전에_약한_표시가_붙어_있어도_같은_버전이면_수정되고_다른_버전이면_412다() throws Exception {
+		TestDeck deck = api.createDeck();
+		String statement = "{\"layout\": \"STATEMENT\", \"content\": {\"text\": \"문장\"}}";
+		String weak = "W/" + api.ifMatch(deck);
+
+		mockMvc
+			.perform(post("/api/deck/slides").header(HttpHeaders.AUTHORIZATION, deck.bearer())
+				.header(HttpHeaders.IF_MATCH, weak)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(statement))
+			.andExpect(status().isCreated());
+
+		// 방금 수정으로 버전이 올랐다. 예전 버전은 약한 표시가 있어도 맞지 않는다.
+		mockMvc
+			.perform(post("/api/deck/slides").header(HttpHeaders.AUTHORIZATION, deck.bearer())
+				.header(HttpHeaders.IF_MATCH, weak)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(statement))
+			.andExpect(status().isPreconditionFailed())
+			.andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+		assertThat(api.count("slide", deck.id())).isEqualTo(3);
+	}
+
 	@Test
 	void 같은_덱_버전으로_수정_요청_두_개를_차례로_보내면_첫_번째는_200이고_두_번째는_412_VERSION_CONFLICT다() throws Exception {
 		TestDeck deck = api.createDeck();
