@@ -1,8 +1,10 @@
 package com.simplyslides.pdf;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -84,7 +87,8 @@ class PdfApiTests {
 	@Autowired
 	StringRedisTemplate redis;
 
-	@Autowired
+	// 실제 객체다. 토큰을 만들지 못하는 경우(Redis 장애)를 만들 때만 가로챈다.
+	@MockitoSpyBean
 	RenderTokens renderTokens;
 
 	@Autowired
@@ -371,6 +375,23 @@ class PdfApiTests {
 		assertThat(JsonPath.<String>read(done, "$.failureReason")).isEqualTo("RENDER_FAILED");
 		// 쓰이지 않은 토큰은 렌더링이 끝나면 지워진다.
 		assertThat(redis.keys("pdf:render:*")).isEmpty();
+	}
+
+	@Test
+	void 렌더링_토큰을_만들지_못하면_작업은_RENDERING에_머물지_않고_FAILED가_되고_다시_요청하면_만들어진다() throws Exception {
+		TestDeck deck = api.createDeck();
+		// 첫 번째만 실패한다(Redis에 닿지 못하면 토큰을 저장할 수 없다).
+		doThrow(new RedisConnectionFailureException("Redis에 닿지 못했다")).doCallRealMethod().when(renderTokens).issue(any());
+		long jobId = pdf.requestJob(deck);
+
+		String failed = pdf.awaitDone(deck, jobId);
+
+		assertThat(JsonPath.<String>read(failed, "$.status")).isEqualTo("FAILED");
+		assertThat(JsonPath.<String>read(failed, "$.failureReason")).isEqualTo("RENDER_FAILED");
+		// 처리 스레드가 살아 있어서 같은 작업을 다시 만들 수 있다.
+		long retried = pdf.requestJob(deck);
+		assertThat(retried).isEqualTo(jobId);
+		assertThat(JsonPath.<String>read(pdf.awaitDone(deck, retried), "$.status")).isEqualTo("READY");
 	}
 
 	@Test

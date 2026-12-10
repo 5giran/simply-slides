@@ -61,7 +61,16 @@ class PdfRenderer {
 			return;
 		}
 		// 토큰은 지금 만든다. 요청을 받을 때 만들면 대기열에서 기다리는 동안 유효 시간이 끝난다.
-		String token = renderTokens.issue(new Grant(jobId, job.getDeckId(), job.getDeckVersion()));
+		String token;
+		try {
+			token = renderTokens.issue(new Grant(jobId, job.getDeckId(), job.getDeckVersion()));
+		}
+		catch (RuntimeException failed) {
+			// Redis에 닿지 못하면 토큰을 만들 수 없다. 여기서 끝내지 않으면 작업이 RENDERING으로 남아 화면이 끝없이 기다린다.
+			log.error("PDF 작업 {} 렌더링 토큰을 만들지 못함", jobId, failed);
+			fail(jobId, PdfFailureReason.RENDER_FAILED);
+			return;
+		}
 		try {
 			// 토큰은 주소의 # 뒤에 둔다. # 뒤는 크롬이 서버로 보내지 않아서 접근 로그에 남지 않는다. 이 주소를 로그에 찍지 않는다.
 			byte[] pdf = gotenberg.render(printUrl + "#" + token);
