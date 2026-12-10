@@ -9,6 +9,7 @@ import { h, mount, toDom } from './dom.js';
 import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
 import { imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
 import { ACCEPTED_TYPES, prepareFile, uploadImage, waitForImage } from './image-upload.js';
+import { makePdf, pdfErrorMessage, pdfExportView, pdfFailureMessage } from './pdf-export.js';
 import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, defaultImageField, getField, imageSlotKind, layoutName,
 	newContent, setField, setImage,
@@ -740,7 +741,7 @@ async function openExport() {
 					disabled: !shareToken,
 					onclick: () => copyLink(`${location.origin}/p/${shareToken}`, '공유 링크'),
 				}),
-				button({ icon: 'file', label: 'PDF', note: '준비 중', class: 'button--wide', disabled: true }),
+				button({ icon: 'file', label: 'PDF', note: '지금 내용으로 만들어요', class: 'button--wide', onclick: (event) => closeDialog(event, 'pdf') }),
 				button({ icon: 'copy', label: '편집 링크 복사', class: 'button--wide', onclick: () => copyLink(editLink(), '편집 링크') }),
 				button({ icon: 'refresh', label: '편집 링크 새로 만들기', class: 'button--wide', onclick: (event) => closeDialog(event, 'rotate') }),
 			]),
@@ -750,6 +751,94 @@ async function openExport() {
 	if (answer === 'rotate') {
 		await rotateEditLink();
 	}
+	else if (answer === 'pdf') {
+		await exportPdf();
+	}
+}
+
+// ── PDF 내보내기: 누름 → 만드는 중 → 내려받기 ──
+// PDF는 서버에 저장된 덱 버전으로 만들어진다. 그래서 보내는 중인 수정이 모두 끝난 뒤에 요청한다.
+// 대화상자를 닫으면 조회를 멈춘다. 작업은 서버에서 계속되고, 다시 누르면 이어서 기다리거나 끝난 것을 바로 받는다.
+
+// 내려받기 주소는 5분 뒤 만료된다. 만료가 이만큼 남지 않았으면 새 주소를 받는다.
+const DOWNLOAD_MARGIN_MS = 15_000;
+
+async function exportPdf() {
+	const flow = { step: 'working', message: null, downloadUrl: null, expiresAt: 0 };
+	let closed = false;
+	const dialogClosed = openDialog({
+		title: 'PDF로 내보내기',
+		sheet: true,
+		body: [h('div', { 'data-pdf-export': true })],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	const host = document.querySelector('dialog [data-pdf-export]');
+	dialogClosed.then(() => {
+		closed = true;
+	});
+
+	const draw = () => {
+		if (closed) {
+			return;
+		}
+		// 다시 그리면 버튼도 새로 만들어진다. 키보드로 쓰는 사람이 자리를 잃지 않게 새 버튼에 포커스를 준다.
+		const hadFocus = host.contains(document.activeElement);
+		mount(host, pdfExportView(flow, { retry: make, download }));
+		if (hadFocus) {
+			host.querySelector('[data-key]')?.focus();
+		}
+	};
+
+	async function make() {
+		flow.step = 'working';
+		draw();
+		try {
+			await savesSettled();
+			const job = await makePdf(api, { stopped: () => closed });
+			if (job === null) {
+				flow.step = 'failed';
+				flow.message = '아직 만들고 있어요. 잠시 뒤에 다시 눌러 주세요.';
+			}
+			else if (job.status === 'READY') {
+				flow.step = 'ready';
+				flow.downloadUrl = job.downloadUrl;
+				flow.expiresAt = Date.parse(job.downloadUrlExpiresAt);
+			}
+			else {
+				flow.step = 'failed';
+				flow.message = pdfFailureMessage(job.failureReason);
+			}
+		}
+		catch (error) {
+			if (error instanceof ApiError && error.status === 401) {
+				state.status = 'invalid-token';
+				render();
+			}
+			flow.step = 'failed';
+			flow.message = pdfErrorMessage(error);
+		}
+		draw();
+	}
+
+	// 대화상자를 오래 열어 두어 주소가 만료됐으면, 그 주소로 가지 않고 새 주소를 받는다(같은 버전이라 바로 온다).
+	function download(event) {
+		if (Date.now() > flow.expiresAt - DOWNLOAD_MARGIN_MS) {
+			event.preventDefault();
+			make();
+		}
+	}
+
+	make();
+	await dialogClosed;
+}
+
+// 줄 선 수정 요청이 모두 끝날 때까지 기다린다. 기다리는 동안 새 요청이 줄에 서면 그것까지 기다린다.
+async function savesSettled() {
+	let settled;
+	do {
+		settled = queue;
+		await settled;
+	} while (settled !== queue);
 }
 
 // 편집 링크 새로 만들기: 서버가 저장된 해시를 바꾸는 순간 예전 링크는 무효다.

@@ -1,12 +1,16 @@
 package com.simplyslides.common.config;
 
+import java.util.List;
+
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import com.simplyslides.auth.EditTokenAuthenticationFilter;
@@ -16,14 +20,19 @@ import com.simplyslides.deck.DeckRepository;
 /**
  * 요청이 컨트롤러에 닿기 전에 지나가는 Security 필터 묶음.
  * 편집 API(/api/deck 아래)만 편집 토큰을 요구하고 나머지는 허용한다.
- * 보안 헤더와 Actuator 노출 제한은 #13에서 좁힌다.
+ * 모든 응답에 보안 헤더(Referrer-Policy, Content-Security-Policy)를 붙인다.
+ * Actuator는 여기서 다루지 않는다. 관리 포트로 분리했고 바깥에는 nginx가 health만 연다(README "actuator는 관리 포트로 분리한다").
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, DeckRepository deckRepository,
-			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) throws Exception {
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver,
+			StorageProperties storage, @Value("${app.image.public-base-url}") String imagePublicBaseUrl,
+			@Value("${app.pdf.image-base-url}") String printImageBaseUrl) throws Exception {
+		String contentSecurityPolicy = ContentSecurityPolicy.build(List.of(imagePublicBaseUrl, printImageBaseUrl),
+				storage.presignEndpoint());
 		return http
 			// 인증에 쿠키를 쓰지 않는다(토큰은 Authorization 헤더). 브라우저가 자동으로 붙여 보내는 것이 없으니 CSRF 공격이 성립하지 않는다.
 			.csrf(csrf -> csrf.disable())
@@ -39,6 +48,12 @@ public class SecurityConfig {
 			// 인증이 없어 막힌 요청의 401 응답을 다른 에러와 같은 모양으로 만든다.
 			.exceptionHandling(handling -> handling
 				.authenticationEntryPoint(new ProblemAuthenticationEntryPoint(handlerExceptionResolver)))
+			// Security 필터를 지나는 모든 응답(화면, API, 에러)에 붙는다.
+			.headers(headers -> headers
+				// 다른 사이트로 나가는 요청에 우리 주소를 알리지 않는다. 공유 링크는 경로에 토큰이 있어서(/p/{공유 토큰}),
+				// 이 헤더가 없으면 화면이 부르는 외부 주소(이미지 저장소)에 그 주소가 Referer로 전해진다.
+				.referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+				.contentSecurityPolicy(csp -> csp.policyDirectives(contentSecurityPolicy)))
 			.build();
 	}
 

@@ -115,6 +115,19 @@ class NginxProxyTests {
 	}
 
 	@Test
+	void PDF_인쇄용_화면과_인쇄용_조회는_앱에는_있지만_nginx를_거치면_404다() throws Exception {
+		// PDF를 만드는 크롬은 내부망에서 앱으로 바로 온다. 그 경로는 열려 있어야 한다.
+		assertThat(send(URI.create("http://localhost:" + appPort + "/print")).statusCode()).isEqualTo(200);
+		assertThat(send(URI.create("http://localhost:" + appPort + "/api/print")).statusCode()).isEqualTo(401);
+
+		for (String path : new String[] { "/print", "/print.html", "/api/print", "//print", "/print%2ehtml" }) {
+			assertThat(viaNginx(path).statusCode()).as(path).isEqualTo(404);
+		}
+		// 인쇄 화면이 쓰는 파일(CSS, JS)은 다른 화면도 쓰는 정적 파일이라 그대로 나간다.
+		assertThat(viaNginx("/css/slide.css").statusCode()).isEqualTo(200);
+	}
+
+	@Test
 	void Cloudflare가_아닌_곳에서_보낸_CF_Connecting_IP와_X_Forwarded_For는_쓰지_않는다() throws Exception {
 		HttpRequest request = HttpRequest.newBuilder(nginxUri("/test/client-ip"))
 			.header("CF-Connecting-IP", FORGED_IP)

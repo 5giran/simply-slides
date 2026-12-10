@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+	<meta charset="utf-8">
+	<meta name="referrer" content="no-referrer">
+	<title>Simply Slides</title>
+	<!-- 크롬은 아이콘을 따로 지정하지 않으면 /favicon.ico를 찾는다. 없는 파일(404)이 하나라도 있으면 PDF 렌더링을 실패로 처리하므로, 있는 파일을 가리킨다. -->
+	<link rel="icon" href="/icons.svg" type="image/svg+xml">
+	<link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+	<link rel="stylesheet" href="/css/font.css">
+	<link rel="stylesheet" href="/css/slide.css">
+	<link rel="stylesheet" href="/css/print.css">
+	<script type="module" src="/js/print.js"></script>
+</head>
+<body>
+	<!-- PDF 인쇄용 화면. 주소는 /print#{렌더링 토큰}이고 PDF를 만드는 크롬(Gotenberg)만 연다. 내용은 js/print.js가 그린다. -->
+	<div id="app"></div>
+</body>
+</html>
