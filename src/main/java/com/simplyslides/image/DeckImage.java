@@ -41,7 +41,7 @@ public class DeckImage {
 
 	private String failureReason;
 
-	// 출처 표기 (Pexels 작가와 링크)
+	// 출처 표기 (Pixabay 작가와 링크, 사진 페이지 링크)
 	private String authorName;
 
 	private String authorUrl;

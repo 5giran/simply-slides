@@ -62,8 +62,8 @@ class ShareApiTests {
 		TestDeck deck = api.createDeck("분기 보고", "3분기 성과");
 		long imageId = api.insertReadyImage(deck.id(), 4000, 3000);
 		jdbcTemplate.update("""
-				UPDATE deck_image SET source = 'PEXELS', author_name = '홍길동',
-					author_url = 'https://www.pexels.com/@hong', source_url = 'https://www.pexels.com/photo/1'
+				UPDATE deck_image SET source = 'PIXABAY', author_name = '홍길동',
+					author_url = 'https://pixabay.com/users/hong-1/', source_url = 'https://pixabay.com/photos/cat-1/'
 				WHERE id = ?
 				""", imageId);
 		String contentHash = jdbcTemplate.queryForObject("""
@@ -96,10 +96,10 @@ class ShareApiTests {
 			.andExpect(jsonPath("$.images[0].variants[0].width").value(480))
 			.andExpect(jsonPath("$.images[0].variants[0].url").value(endsWith("/" + contentHash + "/480.webp")))
 			.andExpect(jsonPath("$.images[0].variants[2].url").value(endsWith("/" + contentHash + "/1920.webp")))
-			.andExpect(jsonPath("$.images[0].source").value("PEXELS"))
+			.andExpect(jsonPath("$.images[0].source").value("PIXABAY"))
 			.andExpect(jsonPath("$.images[0].authorName").value("홍길동"))
-			.andExpect(jsonPath("$.images[0].authorUrl").value("https://www.pexels.com/@hong"))
-			.andExpect(jsonPath("$.images[0].sourceUrl").value("https://www.pexels.com/photo/1"));
+			.andExpect(jsonPath("$.images[0].authorUrl").value("https://pixabay.com/users/hong-1/"))
+			.andExpect(jsonPath("$.images[0].sourceUrl").value("https://pixabay.com/photos/cat-1/"));
 	}
 
 	@Test
