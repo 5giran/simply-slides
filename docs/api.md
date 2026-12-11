@@ -65,7 +65,7 @@
 |---|---|---|---|---|
 | POST | `/api/deck/images/uploads` | 파일 형식, 크기 | 201. 덱 이미지 ID, presigned 업로드 URL, 만료 시각 | 상태 UPLOADING. 형식·크기·덱당 이미지 수 검사. 횟수 제한 |
 | POST | `/api/deck/images/{imageId}/complete` | — | 202. 상태 PROCESSING | 업로드 완료 알림. 대기열이 차면 503 |
-| POST | `/api/deck/images/pixabay` | Pixabay 사진 ID | 202. 덱 이미지 ID, 상태 PROCESSING | 서버가 사진 ID로 주소와 작가 정보를 받아 Pixabay 이미지 서버에서 내려받는다. 횟수 제한. 대기열이 차면 503 |
+| POST | `/api/deck/images/pixabay` | `{ "photoId": 113735 }` | 202. 덱 이미지 ID, 상태 PROCESSING, 출처 `PIXABAY`, 작가 이름·작가 링크·사진 페이지 링크 | 서버가 사진 ID로 주소와 작가 정보를 받아 Pixabay 이미지 서버에서 내려받는다. 덱당 이미지 수 검사. 횟수 제한. 대기열이 차면 503 |
 | POST | `/api/deck/images/url` | 이미지 주소 | 202. 덱 이미지 ID, 상태 PROCESSING | 확장 기능. SSRF 검사 |
 | GET | `/api/deck/images` | — | 200. 이 덱의 이미지 목록(상태, 크기별 주소, 가로세로, 대표 색, 출처) | "이미 쓴 이미지" 목록 |
 | GET | `/api/deck/images/{imageId}` | — | 200. 이미지 하나의 상태 | 처리 완료를 기다릴 때 주기적으로 조회 |
@@ -88,14 +88,41 @@
 
 | 메서드 | 경로 | 요청 | 응답 | 비고 |
 |---|---|---|---|---|
-| GET | `/api/stock-photos?query=&page=` | 검색어(1~100자), 페이지(1~25) | 200. 사진 목록(사진 ID, 미리보기 주소, 가로세로, 작가 이름, 작가 링크, Pixabay 사진 페이지 링크) | 편집 토큰 필요. 한 페이지 20장. 캐시. 외부 실패·한도 초과 시 빈 목록 |
+| GET | `/api/stock-photos?query=&page=` | 검색어(1\~100자), 페이지(1\~25, 없으면 1) | 200. 검색할 수 있는지(`available`)와 사진 목록(사진 ID, 미리보기 주소 둘, 가로세로, 작가 이름, 작가 링크, Pixabay 사진 페이지 링크) | 편집 토큰 필요. 한 페이지 20장. 캐시. 횟수 제한. 외부 실패·한도 초과 시 빈 목록 |
 
+- 응답
+  ```json
+  { "available": true,
+    "photos": [
+      { "id": 113735,
+        "thumbnailUrl": "https://cdn.pixabay.com/photo/2013/05/26/12/14/flower-113735_150.jpg",
+        "previewUrl": "https://pixabay.com/get/g371e..._640.jpg",
+        "width": 640, "height": 355,
+        "authorName": "blizniak",
+        "authorUrl": "https://pixabay.com/users/817/",
+        "sourceUrl": "https://pixabay.com/photos/flower-rose-garden-yellow-rose-113735/" } ] }
+  ```
+  - `thumbnailUrl`: 긴 변 150px. 유효 시간이 없는 주소다. `previewUrl`: 긴 변 640px. 24시간만 유효하다. 화면은 `previewUrl`을 쓰고, 받지 못하면 `thumbnailUrl`로 바꾼다.
+  - `width`, `height`: `previewUrl` 사진의 크기. 화면이 사진이 오기 전에 칸의 비율을 잡는 데 쓴다. 가져온 뒤의 크기(긴 변 최대 1280)와 비율이 같다.
+  - `authorName`, `authorUrl`, `sourceUrl`: 덱 이미지 응답의 같은 이름 칸과 뜻이 같다. Pixabay가 준 글자 그대로이고, 화면은 텍스트로만 넣는다. 링크 둘은 `https://pixabay.com/`으로 시작하지 않으면 빠진다.
+  - `available`이 `false`면 지금 검색할 수 없다는 뜻이고 `photos`는 비어 있다. `true`인데 비어 있으면 결과가 없는 것이다.
+  - 사진이 20장보다 적으면 마지막 페이지다.
 - 편집 토큰을 요구한다.
   - 왜: 아무나 우리 서버를 Pixabay 무료 프록시로 쓰면 한도가 바닥난다.
 - 검색어 길이나 페이지가 범위 밖이면 400 `VALIDATION_FAILED`이고 Pixabay를 부르지 않는다.
-  - 왜: Pixabay가 검색어 100자, 검색어당 500장(25쪽)까지만 받는다. 범위 밖 요청은 어차피 실패하고, 실패는 캐시하지 않으므로 매번 외부 한도를 쓴다.
+  - 왜: Pixabay가 검색어 100자, 검색어당 500장(25쪽)까지만 받는다. 범위 밖 요청을 보내면 외부 한도만 쓴다.
+  - 검색어 길이는 정규화한 뒤(앞뒤 공백 제거, 연속 공백 하나로)에 센다.
 - 검색은 Pixabay가 실패해도 빈 목록과 200이지만, 가져오기는 503 `STOCK_UNAVAILABLE`이다.
-  - 왜: 검색은 "결과 없음"으로 보여도 화면이 깨지지 않는다. 가져오기는 사진 주소와 작가 정보 없이는 진행할 수 없으므로, 덱 이미지를 만들지 않고 다시 시도하라고 알린다.
+  - 왜: 검색은 "지금은 안 됨"으로 보여도 화면이 깨지지 않는다. 가져오기는 사진 주소와 작가 정보 없이는 진행할 수 없으므로, 덱 이미지를 만들지 않고 다시 시도하라고 알린다.
+- 가져오기가 실패하는 경우와 덱 이미지
+
+  | 언제 | 응답 | 덱 이미지 |
+  |---|---|---|
+  | 없는 사진 ID | 404 `NOT_FOUND` | 생기지 않는다 |
+  | 사진 조회 실패(시간 초과, 오류, 한도 초과, 키 없음, 캐시에 닿지 못함) | 503 `STOCK_UNAVAILABLE`, `Retry-After` | 생기지 않는다 |
+  | 덱당 이미지 수 상한 | 400 `DECK_LIMIT_EXCEEDED` | 생기지 않는다 |
+  | 처리 대기열이 가득 참 | 503 `QUEUE_FULL`, `Retry-After` | 생기지 않는다 |
+  | 내려받기 실패(허용하지 않는 주소, 시간 초과, 크기 초과, Pixabay 이미지 서버의 오류) | 202 뒤에 상태 조회로 안다 | FAILED, 이유 `DOWNLOAD_FAILED` |
 
 ### PDF
 
@@ -181,7 +208,7 @@
 | 429 | `RATE_LIMITED` | IP별 요청 횟수 초과. `Retry-After` |
 | 500 | `INTERNAL_ERROR` | 서버가 예상하지 못한 오류. 원인은 응답에 넣지 않고 서버 로그에만 남긴다 |
 | 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참. `Retry-After` |
-| 503 | `STOCK_UNAVAILABLE` | 소재 가져오기에서 Pixabay가 시간 안에 응답하지 않거나 오류·한도 초과를 줌. `Retry-After` |
+| 503 | `STOCK_UNAVAILABLE` | 소재 가져오기에서 Pixabay가 시간 안에 응답하지 않거나 오류·한도 초과를 줌, 또는 API 키나 캐시가 없어 Pixabay를 부르지 못함. `Retry-After` |
 
 - 공유 토큰이 틀리면 401이 아니라 404다.
   - 왜: 공유 링크는 "있거나 없거나"다. 권한 오류로 응답하면 토큰 형식이 맞는지 같은 힌트를 줄 수 있다.
@@ -193,7 +220,7 @@
 | `PIXEL_LIMIT_EXCEEDED` | 헤더의 픽셀 수가 상한 초과(디코딩하지 않고 거부) |
 | `UNSUPPORTED_FORMAT` | 실제 파일 형식(매직 바이트)이 허용 형식이 아님 |
 | `DECODE_FAILED` | 손상된 파일 |
-| `DOWNLOAD_FAILED` | Pixabay나 URL에서 내려받기 실패, 시간 초과, 크기 초과 |
+| `DOWNLOAD_FAILED` | Pixabay나 URL에서 내려받기 실패, 시간 초과, 크기 초과, 허용하지 않는 주소(Pixabay) |
 | `BLOCKED_ADDRESS` | URL 가져오기에서 내부·사설 주소로 판명(확장) |
 | `PROCESSING_TIMEOUT` | 처리 시간 초과 |
 
