@@ -3,6 +3,7 @@ package com.simplyslides.stock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 결과가 0장인 검색도 담는다. 실패는 담지 않는다(담으면 Pixabay가 살아난 뒤에도 24시간 동안 "안 됨"이다).
  * - 읽기에 실패하면(Redis에 닿지 못함) "캐시에 없음"으로 넘기지 않고 예외를 던진다.
  *   캐시 없이 요청마다 Pixabay를 부르면 한도가 금방 바닥나기 때문이다(README "무료 소재: 캐시가 한도를 지킨다").
+ * - "Pixabay가 한도 초과를 알렸으니 잠시 부르지 않는다"는 표시도 여기에 둔다.
  */
 @Component
 class StockCache {
@@ -32,6 +34,13 @@ class StockCache {
 
 	private static final TypeReference<List<StockPhoto>> PHOTO_LIST = new TypeReference<>() {
 	};
+
+	static final String PAUSED_KEY = "stock:paused";
+
+	// 쉬는 시간의 범위. Pixabay의 한도 구간이 60초라서 헤더가 이상한 값을 줘도 그보다 오래 쉬지 않는다.
+	private static final Duration MIN_PAUSE = Duration.ofSeconds(1);
+
+	private static final Duration MAX_PAUSE = Duration.ofSeconds(60);
 
 	private final StringRedisTemplate redis;
 
@@ -64,6 +73,37 @@ class StockCache {
 	/** 쓰기에 실패해도 이번 응답은 나간다(이미 받은 결과다). 다음 요청은 읽기에서 실패해 Pixabay를 부르지 않는다. */
 	void putSearch(SearchQuery query, List<StockPhoto> photos) {
 		write(searchKey(query), JSON.writeValueAsString(photos));
+	}
+
+	/**
+	 * Pixabay가 한도 초과(429)를 알렸다. 한도가 다시 열릴 때까지 Pixabay를 부르지 않도록 표시해 둔다.
+	 * 표시는 스스로 사라진다(TTL). 앱이 여러 대여도 같은 Redis를 보면 함께 쉰다.
+	 */
+	void pause(Duration duration) {
+		Duration bounded = duration.compareTo(MIN_PAUSE) < 0 ? MIN_PAUSE
+				: duration.compareTo(MAX_PAUSE) > 0 ? MAX_PAUSE : duration;
+		try {
+			redis.opsForValue().set(PAUSED_KEY, "1", bounded);
+		}
+		catch (RuntimeException redisDown) {
+			log.warn("Pixabay 쉬는 표시를 쓰지 못함: {}", redisDown.toString());
+		}
+	}
+
+	/**
+	 * 쉬는 중이면 남은 시간. 아니면 비어 있다.
+	 *
+	 * @throws StockUnavailableException Redis에 닿지 못함
+	 */
+	Optional<Duration> paused() {
+		try {
+			// 키가 없으면 -2, 만료 시간이 없으면 -1이 온다. 둘 다 쉬는 중이 아니다.
+			Long millis = redis.getExpire(PAUSED_KEY, TimeUnit.MILLISECONDS);
+			return millis != null && millis > 0 ? Optional.of(Duration.ofMillis(millis)) : Optional.empty();
+		}
+		catch (RuntimeException redisDown) {
+			throw new StockUnavailableException("캐시(Redis)에 닿지 못함: " + redisDown.getClass().getSimpleName());
+		}
 	}
 
 	private String read(String key) {

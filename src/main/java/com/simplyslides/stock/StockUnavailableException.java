@@ -16,7 +16,7 @@ public class StockUnavailableException extends RuntimeException {
 		this(reason, null);
 	}
 
-	/** @param retryAfter Pixabay가 알려 준 "한도가 다시 열릴 때까지 남은 시간"(429일 때만) */
+	/** @param retryAfter Pixabay가 알려 준 "한도가 다시 열릴 때까지 남은 시간"(429를 받았거나 그 뒤 쉬는 중일 때만) */
 	StockUnavailableException(String reason, @Nullable Duration retryAfter) {
 		super(reason);
 		this.retryAfter = retryAfter;

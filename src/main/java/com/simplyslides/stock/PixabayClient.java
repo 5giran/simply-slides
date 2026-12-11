@@ -43,6 +43,9 @@ public class PixabayClient {
 	// 결과의 끝을 넘은 페이지에 Pixabay가 주는 글자. 상태 코드(400)만으로는 틀린 키와 구분되지 않아서 글자를 본다.
 	private static final String PAGE_OUT_OF_RANGE = "out of valid range";
 
+	// Pixabay가 호출 수를 세는 구간의 길이(문서: API 키 하나에 60초 100회).
+	private static final Duration RATE_LIMIT_WINDOW = Duration.ofSeconds(60);
+
 	// 작가 링크와 사진 페이지 링크는 이 주소로 시작할 때만 내보낸다. 화면이 이 값을 링크(href)로 쓴다.
 	private static final String PIXABAY_SITE = "https://pixabay.com/";
 
@@ -148,14 +151,14 @@ public class PixabayClient {
 		return new String(response.getBody().readNBytes(500), StandardCharsets.UTF_8);
 	}
 
-	// X-RateLimit-Reset: 한도가 다시 열릴 때까지 남은 초. 없거나 숫자가 아니면 모른다(null).
-	private static @Nullable Duration resetAfter(HttpHeaders headers) {
+	// X-RateLimit-Reset: 한도가 다시 열릴 때까지 남은 초. 없거나 숫자가 아니면 한도 구간 전체(60초)로 본다.
+	private static Duration resetAfter(HttpHeaders headers) {
 		String seconds = headers.getFirst("X-RateLimit-Reset");
 		try {
-			return seconds == null ? null : Duration.ofSeconds(Long.parseLong(seconds.strip()));
+			return seconds == null ? RATE_LIMIT_WINDOW : Duration.ofSeconds(Long.parseLong(seconds.strip()));
 		}
 		catch (NumberFormatException notANumber) {
-			return null;
+			return RATE_LIMIT_WINDOW;
 		}
 	}
 

@@ -64,6 +64,8 @@ class StockSearchTests {
 	void setUp() throws Exception {
 		deck = new DeckApi(mockMvc, jdbcTemplate).createDeck();
 		pixabay.reset();
+		// 앞 테스트가 429를 받아 남긴 "쉬는 중" 표시를 지운다.
+		redis.delete(StockCache.PAUSED_KEY);
 	}
 
 	@Test
@@ -241,15 +243,62 @@ class StockSearchTests {
 
 	@Test
 	void Pixabay가_429나_500을_반환하면_빈_목록과_200을_반환한다() throws Exception {
-		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "1"));
-		search(newQuery(), 1).andExpect(status().isOk())
-			.andExpect(jsonPath("$.available").value(false))
-			.andExpect(jsonPath("$.photos").isEmpty());
-
 		pixabay.apiReplies(Reply.error(500, "Internal Server Error"));
 		search(newQuery(), 1).andExpect(status().isOk())
 			.andExpect(jsonPath("$.available").value(false))
 			.andExpect(jsonPath("$.photos").isEmpty());
+
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "1"));
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(false))
+			.andExpect(jsonPath("$.photos").isEmpty());
+		assertThat(pixabay.apiCalls()).hasSize(2);
+	}
+
+	@Test
+	void Pixabay가_429를_주면_X_RateLimit_Reset의_시간_동안은_다른_검색어로_검색해도_Pixabay_호출이_0번이다() throws Exception {
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "37"));
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+		assertThat(pixabay.apiCalls()).hasSize(1);
+		// Pixabay가 말한 시간만큼 표시가 남는다.
+		assertThat(redis.getExpire(StockCache.PAUSED_KEY, TimeUnit.SECONDS)).isBetween(35L, 37L);
+
+		// Pixabay는 다시 정상이지만, 쉬는 동안에는 부르지 않는다.
+		pixabay.apiReplies(pixabay::real);
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(false))
+			.andExpect(jsonPath("$.photos").isEmpty());
+		search(newQuery(), 2).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+		assertThat(pixabay.apiCalls()).hasSize(1);
+
+		// 쉬는 시간이 끝나면(표시가 사라지면) 다시 부른다.
+		redis.delete(StockCache.PAUSED_KEY);
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+		assertThat(pixabay.apiCalls()).hasSize(2);
+	}
+
+	@Test
+	void 쉬는_동안에도_캐시에_있는_검색은_답한다() throws Exception {
+		String cached = newQuery();
+		search(cached, 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "30"));
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+
+		search(cached, 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(true))
+			.andExpect(jsonPath("$.photos.length()").value(3));
+	}
+
+	@Test
+	void Pixabay의_429에_헤더가_없거나_이상하면_60초를_넘지_않게_쉰다() throws Exception {
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded"));
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+		assertThat(redis.getExpire(StockCache.PAUSED_KEY, TimeUnit.SECONDS)).isBetween(58L, 60L);
+
+		redis.delete(StockCache.PAUSED_KEY);
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "86400"));
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+		assertThat(redis.getExpire(StockCache.PAUSED_KEY, TimeUnit.SECONDS)).isBetween(58L, 60L);
 	}
 
 	@Test
@@ -309,10 +358,12 @@ class StockSearchTests {
 		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
 		pixabay.apiReplies(Reply.error(500, "boom"));
 		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
-		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "1"));
-		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
 		pixabay.apiReplies(Reply.json("not json"));
 		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+		// 429는 마지막에 둔다. 받고 나면 쉬는 동안 Pixabay를 부르지 않는다.
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "1"));
+		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+		assertThat(pixabay.apiCalls()).hasSize(5);
 
 		// 가짜 서버는 키를 받았다(보내긴 보냈다). 실패가 로그에 남았지만 키는 없다.
 		assertThat(pixabay.apiCalls()).allSatisfy(params -> assertThat(params).containsEntry("key", FakePixabay.API_KEY));

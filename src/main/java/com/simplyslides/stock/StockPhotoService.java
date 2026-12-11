@@ -2,6 +2,7 @@ package com.simplyslides.stock;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,13 +39,34 @@ public class StockPhotoService {
 			if (cached.isPresent()) {
 				return SearchResult.of(cached.get());
 			}
-			List<StockPhoto> photos = pixabay.search(query);
+			List<StockPhoto> photos = askPixabay(() -> pixabay.search(query));
 			cache.putSearch(query, photos);
 			return SearchResult.of(photos);
 		}
 		catch (StockUnavailableException unavailable) {
 			log.warn("소재 검색을 할 수 없음: {}", unavailable.getMessage());
 			return SearchResult.unavailable();
+		}
+	}
+
+	/**
+	 * Pixabay를 부르는 모든 길이 여기를 지난다.
+	 * Pixabay가 한도 초과(429)를 알리면 그 시간만큼 쉰다는 표시를 남기고, 쉬는 동안에는 부르지 않는다.
+	 * IP별 요청 횟수 제한은 한 사람이 과하게 쓰는 것을 막을 뿐, 여러 사람의 합이 키 하나의 한도(1분 100회)를 넘는 것은 막지 못한다.
+	 * 넘긴 뒤에도 계속 부르면 넘긴 상태가 이어진다.
+	 */
+	private <T> T askPixabay(Supplier<T> call) {
+		cache.paused().ifPresent(remaining -> {
+			throw new StockUnavailableException("Pixabay 한도 초과 뒤 쉬는 중", remaining);
+		});
+		try {
+			return call.get();
+		}
+		catch (StockUnavailableException unavailable) {
+			if (unavailable.retryAfter() != null) {
+				cache.pause(unavailable.retryAfter());
+			}
+			throw unavailable;
 		}
 	}
 
