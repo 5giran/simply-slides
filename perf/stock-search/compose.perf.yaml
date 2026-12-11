@@ -7,6 +7,9 @@ services:
       # 앱이 진짜 Pixabay 대신 아래 가짜 서버를 부른다. 키는 아무 값이나 있으면 된다(없으면 앱이 Pixabay를 부르지 않는다).
       PIXABAY_API_URL: http://fake-pixabay:8000/api/
       PIXABAY_API_KEY: perf-key
+      # 측정은 한 IP에서 1분에 약 1,800번 검색한다. IP별 요청 횟수 제한(분당 검색 30)에 걸리면
+      # 캐시가 아니라 횟수 제한을 재게 되므로 측정할 때만 올린다.
+      RATE_LIMIT_STOCK_SEARCH: 1000000
     depends_on:
       fake-pixabay:
         condition: service_started

@@ -63,6 +63,7 @@ class ImageController {
 	}
 
 	// 무료 소재 검색(GET /api/stock-photos)에서 고른 사진을 덱에 넣는다. 응답은 완료 알림과 같은 모양이다(상태 PROCESSING).
+	@RateLimited(RateLimitTarget.STOCK_IMPORT)
 	@PostMapping("/api/deck/images/pixabay")
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	ImageView importFromPixabay(@AuthenticationPrincipal Deck deck, @Valid @RequestBody PixabayImportRequest request) {

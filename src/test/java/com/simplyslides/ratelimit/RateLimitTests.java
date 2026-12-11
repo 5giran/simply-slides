@@ -49,7 +49,7 @@ import com.simplyslides.support.MutableClock;
  */
 @Import({ TestcontainersConfiguration.class, RateLimitTests.ClockConfiguration.class })
 @SpringBootTest(properties = { "app.rate-limit.limits.deck-create=10", "app.rate-limit.limits.upload-url=60",
-		"app.rate-limit.limits.pdf=5" })
+		"app.rate-limit.limits.pdf=5", "app.rate-limit.limits.stock-search=30", "app.rate-limit.limits.stock-import=30" })
 @AutoConfigureMockMvc
 class RateLimitTests {
 
@@ -171,6 +171,38 @@ class RateLimitTests {
 		createDeck(ip).andExpect(status().isCreated());
 	}
 
+	// Pixabay API 키가 없는 설정이라 Pixabay를 부르지 않는다. 검색은 200(available: false), 가져오기는 503으로 답하고, 그것도 한 번으로 센다.
+	@Test
+	void 같은_IP로_1분_안에_소재_검색을_31번_하면_31번째는_429_RATE_LIMITED다() throws Exception {
+		String ip = newIp();
+		TestDeck deck = api.createDeck();
+
+		for (int i = 1; i <= 30; i++) {
+			searchStock(deck, ip).andExpect(status().isOk());
+		}
+
+		searchStock(deck, ip).andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+			.andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+		// 검색 한도를 다 써도 가져오기는 자기 한도대로 센다.
+		importStock(deck, ip).andExpect(status().isServiceUnavailable());
+	}
+
+	@Test
+	void 같은_IP로_1분_안에_소재_가져오기를_31번_하면_31번째는_429_RATE_LIMITED다() throws Exception {
+		String ip = newIp();
+		TestDeck deck = api.createDeck();
+
+		for (int i = 1; i <= 30; i++) {
+			importStock(deck, ip).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("STOCK_UNAVAILABLE"));
+		}
+
+		importStock(deck, ip).andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+			.andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+		assertThat(api.count("deck_image", deck.id())).isZero();
+	}
+
 	@Test
 	void 편집_토큰이_틀린_요청은_401로_끝나고_횟수를_쓰지_않는다() throws Exception {
 		String ip = newIp();
@@ -252,6 +284,17 @@ class RateLimitTests {
 
 	private ResultActions requestPdf(TestDeck deck, String ip) throws Exception {
 		return mockMvc.perform(post("/api/deck/pdf").with(from(ip)).header(HttpHeaders.AUTHORIZATION, deck.bearer()));
+	}
+
+	private ResultActions searchStock(TestDeck deck, String ip) throws Exception {
+		return mockMvc.perform(get("/api/stock-photos").param("query", "cat").with(from(ip)).header(HttpHeaders.AUTHORIZATION, deck.bearer()));
+	}
+
+	private ResultActions importStock(TestDeck deck, String ip) throws Exception {
+		return mockMvc.perform(post("/api/deck/images/pixabay").with(from(ip))
+			.header(HttpHeaders.AUTHORIZATION, deck.bearer())
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"photoId\": 113735}"));
 	}
 
 	private ResultActions requestUpload(TestDeck deck, String ip) throws Exception {

@@ -71,6 +71,8 @@ class SecurityHeadersTests {
 		requests.put(get("/api/p/no-such-token"), 404);
 		requests.put(get("/no-such-page"), 404);
 		requests.put(post("/api/deck/pdf"), 401);
+		requests.put(get("/api/stock-photos").param("query", "cat").header(HttpHeaders.AUTHORIZATION, deck.bearer()), 200);
+		requests.put(get("/api/stock-photos").param("query", "cat"), 401);
 
 		for (Map.Entry<MockHttpServletRequestBuilder, Integer> request : requests.entrySet()) {
 			MockHttpServletResponse response = mockMvc.perform(request.getKey()).andReturn().getResponse();
@@ -84,12 +86,14 @@ class SecurityHeadersTests {
 	}
 
 	@Test
-	void 정책은_설정의_이미지_주소와_업로드_주소를_출처로_연다() throws Exception {
+	void 정책은_설정의_이미지_주소와_소재_미리보기_주소와_업로드_주소를_출처로_연다() throws Exception {
 		String policy = mockMvc.perform(get("/")).andReturn().getResponse().getHeader("Content-Security-Policy");
 
 		URI images = URI.create(imagePublicBaseUrl);
 		URI uploads = storage.presignEndpoint();
 		assertThat(policy).contains("img-src 'self' blob: " + images.getScheme() + "://" + images.getAuthority())
+			// 무료 소재 검색 결과의 미리보기(Pixabay)
+			.contains(" https://cdn.pixabay.com https://pixabay.com;")
 			.contains("connect-src 'self' " + uploads.getScheme() + "://" + uploads.getAuthority() + ";")
 			.contains("default-src 'self'")
 			.contains("frame-ancestors 'none'")

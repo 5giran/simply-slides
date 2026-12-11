@@ -30,9 +30,10 @@ public class SecurityConfig {
 	SecurityFilterChain securityFilterChain(HttpSecurity http, DeckRepository deckRepository,
 			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver,
 			StorageProperties storage, @Value("${app.image.public-base-url}") String imagePublicBaseUrl,
-			@Value("${app.pdf.image-base-url}") String printImageBaseUrl) throws Exception {
+			@Value("${app.pdf.image-base-url}") String printImageBaseUrl,
+			@Value("${app.stock.preview-origins}") List<String> stockPreviewOrigins) throws Exception {
 		String contentSecurityPolicy = ContentSecurityPolicy.build(List.of(imagePublicBaseUrl, printImageBaseUrl),
-				storage.presignEndpoint());
+				stockPreviewOrigins, storage.presignEndpoint());
 		return http
 			// 인증에 쿠키를 쓰지 않는다(토큰은 Authorization 헤더). 브라우저가 자동으로 붙여 보내는 것이 없으니 CSRF 공격이 성립하지 않는다.
 			.csrf(csrf -> csrf.disable())
