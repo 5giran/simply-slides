@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 import jakarta.annotation.PreDestroy;
 
 /**
- * 완료 알림을 받은 이미지를 요청 스레드 밖에서 처리한다. 요청은 202로 바로 끝나고, 화면은 상태를 조회해서 결과를 안다.
+ * 완료 알림을 받은 이미지와 Pixabay에서 가져오는 이미지를 요청 스레드 밖에서 처리한다. 요청은 202로 바로 끝나고, 화면은 상태를 조회해서 결과를 안다.
  * 동시에 처리하는 수와 기다리는 수에 상한이 있다. 이미지 디코딩은 한 장에 수십~수백 MB를 쓰므로,
  * 동시에 몇 장을 푸는지가 곧 메모리 사용량이다. 상한이 없으면 업로드가 몰릴 때 힙이 바닥나 서버 전체가 멈춘다.
  * 대기열은 이 서버의 메모리에 있다. 서버가 재시작하면 기다리던 작업과 처리 중이던 작업은 사라진다.
@@ -43,8 +43,20 @@ public class ImageProcessingQueue {
 
 	/** 대기열에 넣는다. 처리 중인 것과 기다리는 것이 모두 차 있으면 넣지 않고 false를 돌려준다(기다리게 하지 않는다). */
 	public boolean submit(long deckImageId) {
+		return submit(() -> processor.run(deckImageId));
+	}
+
+	/**
+	 * 처리 전에 할 일(prepare)이 있는 이미지를 넣는다. Pixabay 사진은 서버가 먼저 내려받아야 한다.
+	 * 내려받기도 처리 스레드가 한다. 요청 스레드가 하면 느린 내려받기만큼 요청이 묶이고, 동시에 내려받는 수에 상한이 없어진다.
+	 */
+	public boolean submit(long deckImageId, Runnable prepare) {
+		return submit(() -> processor.run(deckImageId, prepare));
+	}
+
+	private boolean submit(Runnable work) {
 		try {
-			workers.execute(() -> processor.run(deckImageId));
+			workers.execute(work);
 			return true;
 		}
 		catch (RejectedExecutionException full) {

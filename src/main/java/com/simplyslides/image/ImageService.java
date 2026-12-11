@@ -14,10 +14,14 @@ import com.simplyslides.deck.DeckVersionUpdater;
 import com.simplyslides.image.ImageStorage.UploadUrl;
 import com.simplyslides.slide.SlideContents;
 import com.simplyslides.slide.SlideRepository;
+import com.simplyslides.stock.StockDownloadException;
+import com.simplyslides.stock.StockOriginal;
+import com.simplyslides.stock.StockPhotoService;
 
 /**
- * 업로드 URL 발급, 완료 알림, 이미지 조회, 삭제. 파일 바이트는 이 서버를 거치지 않는다.
- * 브라우저가 presigned URL로 저장소에 바로 올리고, 서버는 올라왔는지만 확인한다.
+ * 업로드 URL 발급, 완료 알림, Pixabay에서 가져오기, 이미지 조회, 삭제.
+ * 업로드한 파일의 바이트는 이 서버를 거치지 않는다. 브라우저가 presigned URL로 저장소에 바로 올리고, 서버는 올라왔는지만 확인한다.
+ * Pixabay 사진만 서버가 내려받는다(처리 스레드에서). 받은 뒤의 처리는 업로드와 같다.
  */
 @Service
 public class ImageService {
@@ -42,8 +46,12 @@ public class ImageService {
 
 	private final ImageProperties properties;
 
+	private final StockPhotoService stockPhotos;
+
 	ImageService(DeckImageRepository deckImages, SlideRepository slides, DeckVersionUpdater deckVersionUpdater,
-			ImageStorage storage, ImageProcessingQueue queue, MergedImages mergedImages, ImageProperties properties) {
+			ImageStorage storage, ImageProcessingQueue queue, MergedImages mergedImages, ImageProperties properties,
+			StockPhotoService stockPhotos) {
+		this.stockPhotos = stockPhotos;
 		this.deckImages = deckImages;
 		this.slides = slides;
 		this.deckVersionUpdater = deckVersionUpdater;
@@ -55,7 +63,6 @@ public class ImageService {
 
 	/**
 	 * 덱 이미지를 UPLOADING으로 만들고, 그 이미지 자리에만 올릴 수 있는 주소를 내준다.
-	 * 이미지 수는 세고 나서 넣으므로, 동시에 여러 요청이 오면 상한을 몇 장 넘을 수 있다(IP별 발급 횟수 제한이 그 폭을 묶는다).
 	 */
 	public IssuedUpload issueUpload(long deckId, String contentType, long size) {
 		if (!ALLOWED_CONTENT_TYPES.contains(contentType)) {
@@ -65,10 +72,7 @@ public class ImageService {
 			throw new ApiException(ErrorCode.FILE_TOO_LARGE,
 					"이미지는 %dMB까지 올릴 수 있습니다.".formatted(properties.maxUploadSize().toMegabytes()));
 		}
-		if (deckImages.countByDeckId(deckId) >= properties.maxImagesPerDeck()) {
-			throw new ApiException(ErrorCode.DECK_LIMIT_EXCEEDED,
-					"이미지는 덱 하나에 %d장까지입니다.".formatted(properties.maxImagesPerDeck()));
-		}
+		requireRoom(deckId);
 		DeckImage image = deckImages.save(DeckImage.uploading(deckId, Instant.now()));
 		UploadUrl upload = storage.presignUpload(ImageStorage.uploadKey(image.getId()), contentType, size,
 				properties.uploadUrlTtl());
@@ -96,6 +100,44 @@ public class ImageService {
 					properties.processing().retryAfter());
 		}
 		return ImageView.processing(image);
+	}
+
+	/**
+	 * Pixabay 사진을 덱에 가져온다. 요청은 사진 ID만 준다. 주소와 작가 정보는 서버가 Pixabay(또는 캐시)에서 받는다.
+	 * 여기서 하는 것은 사진 조회까지다. 내려받기는 처리 대기열의 작업이 하고(fetchFromPixabay), 요청은 202로 바로 끝난다.
+	 * 덱 이미지는 조회가 성공한 뒤에 만든다. 없는 사진(404), Pixabay 장애(503), 가득 찬 대기열(503)에는 행이 남지 않는다.
+	 * 사진 조회(외부 호출, 최대 3초)는 트랜잭션 밖이다. 기다리는 동안 DB 커넥션을 잡지 않는다.
+	 */
+	public ImageView importFromPixabay(long deckId, long photoId) {
+		// 상한을 먼저 본다. 이미 가득 찬 덱이 Pixabay 한도를 쓰지 않게 한다.
+		requireRoom(deckId);
+		StockOriginal original = stockPhotos.find(photoId);
+		DeckImage image = deckImages.save(DeckImage.fromPixabay(deckId, original.authorName(), original.authorUrl(),
+				original.sourceUrl(), Instant.now()));
+		long imageId = image.getId();
+		if (!queue.submit(imageId, () -> fetchFromPixabay(imageId, photoId, original))) {
+			// 대기열이 가득 찼다. 받지 않은 것이므로 방금 만든 행을 지운다. 화면은 잠시 뒤 같은 요청을 다시 보낸다.
+			deckImages.deleteProcessing(imageId);
+			throw new ApiException(ErrorCode.QUEUE_FULL, "이미지 처리가 밀려 있습니다. 잠시 뒤 다시 시도해 주세요.",
+					properties.processing().retryAfter());
+		}
+		return ImageView.processing(image);
+	}
+
+	/**
+	 * 처리 스레드가 처리 직전에 부른다. Pixabay에서 내려받은 파일을 브라우저가 올린 파일과 같은 자리에 둔다.
+	 * 그 뒤는 업로드와 같은 길이다(형식 확인, 해시, 변환, 원본 보관). 처리 코드에 출처별 갈래를 만들지 않으려고 이렇게 했다.
+	 * 내려받기 실패는 이유(DOWNLOAD_FAILED)가 있는 FAILED가 된다. 그 밖의 예외(저장소 장애)도 처리기가 FAILED로 끝낸다.
+	 */
+	private void fetchFromPixabay(long imageId, long photoId, StockOriginal original) {
+		byte[] bytes;
+		try {
+			bytes = stockPhotos.download(photoId, original);
+		}
+		catch (StockDownloadException failed) {
+			throw new ImageRejectedException(ImageFailureReason.DOWNLOAD_FAILED, failed.getMessage());
+		}
+		storage.putUpload(ImageStorage.uploadKey(imageId), bytes);
 	}
 
 	public List<ImageView> list(long deckId) {
@@ -143,6 +185,14 @@ public class ImageService {
 			.stream()
 			.flatMap(slide -> SlideContents.fromJson(slide.getLayout(), slide.getContent()).imageSlots().stream())
 			.anyMatch(slot -> Objects.equals(slot.imageId(), imageId));
+	}
+
+	// 이미지 수는 세고 나서 넣으므로, 동시에 여러 요청이 오면 상한을 몇 장 넘을 수 있다(IP별 요청 횟수 제한이 그 폭을 묶는다).
+	private void requireRoom(long deckId) {
+		if (deckImages.countByDeckId(deckId) >= properties.maxImagesPerDeck()) {
+			throw new ApiException(ErrorCode.DECK_LIMIT_EXCEEDED,
+					"이미지는 덱 하나에 %d장까지입니다.".formatted(properties.maxImagesPerDeck()));
+		}
 	}
 
 	/**

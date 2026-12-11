@@ -23,6 +23,7 @@ import com.sun.net.httpserver.HttpServer;
  * 돌려주는 본문은 실제 Pixabay에서 받아 둔 응답이다(src/test/resources/pixabay, 2026-12-11).
  * 받은 요청을 모두 기억해서, 테스트가 "Pixabay를 몇 번 불렀나"와 "무엇을 보냈나"를 확인한다.
  * 기본 동작은 실제와 같다: 키가 틀리면 400과 글자 한 줄, id가 있으면 사진 한 장, 없으면 검색 결과.
+ * 같은 서버가 Pixabay 이미지 서버(/get/) 역할도 한다. 기본은 404이고, 테스트가 내려 줄 파일을 정한다.
  */
 public class FakePixabay implements AutoCloseable {
 
@@ -39,6 +40,14 @@ public class FakePixabay implements AutoCloseable {
 		public static Reply error(int status, String text) {
 			return new Reply(status, "text/html; charset=utf-8", text.getBytes(StandardCharsets.UTF_8), Map.of(),
 					Duration.ZERO);
+		}
+
+		public static Reply image(byte[] bytes) {
+			return new Reply(200, "image/jpeg", bytes, Map.of(), Duration.ZERO);
+		}
+
+		public static Reply redirect(String location) {
+			return new Reply(302, "text/plain", new byte[0], Map.of("Location", location), Duration.ZERO);
 		}
 
 		public Reply withHeader(String name, String value) {
@@ -62,6 +71,11 @@ public class FakePixabay implements AutoCloseable {
 
 	private volatile Function<Map<String, String>, Reply> api = this::real;
 
+	// 이미지 서버(/get/)가 받은 요청의 경로. 받은 순서대로.
+	private final List<String> downloads = new CopyOnWriteArrayList<>();
+
+	private volatile Function<String, Reply> imageServer = path -> Reply.error(404, "no image");
+
 	public FakePixabay() {
 		try {
 			server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -74,6 +88,11 @@ public class FakePixabay implements AutoCloseable {
 			apiCalls.add(params);
 			send(exchange, api.apply(params));
 		});
+		server.createContext("/get/", exchange -> {
+			String path = exchange.getRequestURI().getPath();
+			downloads.add(path);
+			send(exchange, imageServer.apply(path));
+		});
 		server.setExecutor(threads);
 		server.start();
 	}
@@ -83,10 +102,55 @@ public class FakePixabay implements AutoCloseable {
 		return "http://localhost:" + server.getAddress().getPort() + "/api/";
 	}
 
+	/** 가짜 이미지 서버의 출처(scheme://host:port). 앱의 app.stock.download.allowed-origins에 넣는다. */
+	public String origin() {
+		return "http://localhost:" + server.getAddress().getPort();
+	}
+
+	/** 같은 서버를 다른 호스트 이름으로 가리키는 출처. 허용 목록에 없는 호스트로 쓴다. */
+	public String otherHostOrigin() {
+		return "http://127.0.0.1:" + server.getAddress().getPort();
+	}
+
 	/** 테스트마다 처음 상태로: 받은 요청을 잊고 실제와 같은 동작으로 돌아간다. */
 	public void reset() {
 		apiCalls.clear();
+		downloads.clear();
 		api = this::real;
+		imageServer = path -> Reply.error(404, "no image");
+	}
+
+	/** 이미지 서버가 어떤 경로든 이 파일을 준다. */
+	public void serveImage(byte[] jpeg) {
+		imageServer = path -> Reply.image(jpeg);
+	}
+
+	/** 이미지 서버의 응답을 경로에 따라 정한다(리다이렉트, 오류, 느린 응답 등). */
+	public void imageServerReplies(Function<String, Reply> replies) {
+		imageServer = replies;
+	}
+
+	public List<String> downloads() {
+		return List.copyOf(downloads);
+	}
+
+	/** 사진 조회 요청(id가 있는 요청)만. */
+	public List<Map<String, String>> photoCalls() {
+		return apiCalls.stream().filter(params -> params.containsKey("id")).toList();
+	}
+
+	/**
+	 * 사진 한 장의 조회 응답. 견본(photo.json)에서 사진 ID와 큰 사진의 주소만 바꾼다.
+	 * 실제 응답의 주소는 https://pixabay.com/get/... 이다. 테스트에서는 그 자리에 이 가짜 서버가 있다.
+	 */
+	public String photoJson(long photoId, String largeImageUrl) {
+		return fixture("photo.json").replace("\"id\": 113735", "\"id\": " + photoId)
+			.replaceAll("\"largeImageURL\": \"[^\"]*\"", "\"largeImageURL\": \"" + largeImageUrl + "\"");
+	}
+
+	/** 이 사진을 내려받는 주소(가짜 이미지 서버). */
+	public String imageUrl(long photoId) {
+		return origin() + "/get/" + photoId + "_1280.jpg";
 	}
 
 	/** API가 이 응답만 돌려주게 한다(오류, 느린 응답 등). */
@@ -112,7 +176,13 @@ public class FakePixabay implements AutoCloseable {
 		if (!API_KEY.equals(params.get("key"))) {
 			return Reply.error(400, fixture("invalid-key.txt"));
 		}
-		return Reply.json(fixture("search.json"));
+		if (params.containsKey("id")) {
+			long photoId = Long.parseLong(params.get("id"));
+			return Reply.json(photoJson(photoId, imageUrl(photoId)));
+		}
+		// 검색 결과의 큰 사진 주소도 가짜 이미지 서버를 가리키게 한다(미리보기 주소는 견본 그대로다).
+		return Reply.json(fixture("search.json").replace("\"largeImageURL\": \"https://pixabay.com/get/",
+				"\"largeImageURL\": \"" + origin() + "/get/"));
 	}
 
 	/** 실제 Pixabay에서 받아 둔 응답. */

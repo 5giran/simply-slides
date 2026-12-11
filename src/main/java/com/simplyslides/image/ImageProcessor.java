@@ -23,7 +23,7 @@ import com.simplyslides.image.ImageStorage.Original;
 import jakarta.annotation.PreDestroy;
 
 /**
- * 덱 이미지 한 건을 처리한다: 올린 파일 내려받기 → 내용 해시 → (처음 보는 파일이면) 크기별 WebP 변환·저장 → READY.
+ * 덱 이미지 한 건을 처리한다: (Pixabay 사진이면 먼저 내려받아 올린 파일 자리에 두기 →) 올린 파일 내려받기 → 내용 해시 → (처음 보는 파일이면) 크기별 WebP 변환·저장 → READY.
  * 트랜잭션으로 묶지 않는다. 내려받기·디코딩·올리기가 도는 몇 초 동안 DB 커넥션을 잡고 있지 않으려고,
  * DB에는 짧은 문장만 하나씩 보낸다(해시로 파일 찾기, 파일 행 넣기, 덱 이미지 상태 바꾸기).
  * 같은 파일이 동시에 처리되는 경우는 잠그지 않고 유니크 키 충돌로 정리한다.
@@ -65,7 +65,19 @@ public class ImageProcessor {
 	 * 인터럽트되면 cwebp 프로세스가 끝나고(scrimage) 저장소 호출도 끊긴다. 일하는 스레드가 스스로 시간을 잴 수는 없어서 스레드를 나눴다.
 	 */
 	public void run(long deckImageId) {
-		Future<?> task = tasks.submit(() -> process(deckImageId));
+		run(deckImageId, () -> {
+		});
+	}
+
+	/**
+	 * prepare는 처리 전에 원본을 올린 파일 자리(uploads/{덱 이미지 ID})에 가져다 놓는 일이다(Pixabay에서 내려받기).
+	 * 처리와 같은 스레드, 같은 시간 상한, 같은 실패 처리 안에서 돈다. prepare가 어떤 예외로 끝나도 덱 이미지는 FAILED가 된다.
+	 */
+	public void run(long deckImageId, Runnable prepare) {
+		Future<?> task = tasks.submit(() -> {
+			prepare.run();
+			process(deckImageId);
+		});
 		try {
 			task.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
 		}

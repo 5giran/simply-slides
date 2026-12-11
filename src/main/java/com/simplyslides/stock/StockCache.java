@@ -18,7 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Pixabay에서 받은 것을 Redis에 24시간 둔다. 속도만을 위한 것이 아니다.
  * Pixabay 약관이 요청 결과를 24시간 캐시하라고 요구하고, 한도가 API 키 하나에 1분 100회라서
  * 같은 검색을 다시 Pixabay로 보내지 않는 것이 한도 안에서 버티는 방법이다.
- * - 담는 것은 Pixabay 응답 원문이 아니라 우리가 내려 주는 목록이다(필요한 칸만, API 키 없음).
+ * - 두 가지를 따로 담는다: 검색 결과(검색어 + 페이지 → 사진 목록), 사진 정보(사진 ID → 내려받을 주소와 출처 표기).
+ * - 담는 것은 Pixabay 응답 원문이 아니라 우리가 쓰는 칸뿐이다(API 키 없음).
  * - 결과가 0장인 검색도 담는다. 실패는 담지 않는다(담으면 Pixabay가 살아난 뒤에도 24시간 동안 "안 됨"이다).
  * - 읽기에 실패하면(Redis에 닿지 못함) "캐시에 없음"으로 넘기지 않고 예외를 던진다.
  *   캐시 없이 요청마다 Pixabay를 부르면 한도가 금방 바닥나기 때문이다(README "무료 소재: 캐시가 한도를 지킨다").
@@ -76,6 +77,38 @@ class StockCache {
 	}
 
 	/**
+	 * 캐시에 든 사진 정보(내려받을 주소와 출처 표기). 없으면 비어 있다.
+	 *
+	 * @throws StockUnavailableException Redis에 닿지 못함
+	 */
+	Optional<StockOriginal> photo(long photoId) {
+		String json = read(photoKey(photoId));
+		if (json == null) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(JSON.readValue(json, StockOriginal.class));
+		}
+		catch (JacksonException unreadable) {
+			return Optional.empty();
+		}
+	}
+
+	void putPhoto(long photoId, StockOriginal original) {
+		write(photoKey(photoId), JSON.writeValueAsString(original));
+	}
+
+	/** 캐시에 둔 주소가 죽었다(내려받기가 4xx). 지워서 다음 가져오기가 새 주소를 받게 한다. */
+	void evictPhoto(long photoId) {
+		try {
+			redis.delete(photoKey(photoId));
+		}
+		catch (RuntimeException redisDown) {
+			log.warn("소재 캐시에서 지우지 못함: {}", redisDown.toString());
+		}
+	}
+
+	/**
 	 * Pixabay가 한도 초과(429)를 알렸다. 한도가 다시 열릴 때까지 Pixabay를 부르지 않도록 표시해 둔다.
 	 * 표시는 스스로 사라진다(TTL). 앱이 여러 대여도 같은 Redis를 보면 함께 쉰다.
 	 */
@@ -122,6 +155,10 @@ class StockCache {
 		catch (RuntimeException redisDown) {
 			log.warn("소재 캐시에 쓰지 못함: {}", redisDown.toString());
 		}
+	}
+
+	static String photoKey(long photoId) {
+		return "stock:photo:" + photoId;
 	}
 
 	// 페이지를 앞에 둔다. 검색어에는 어떤 글자든 올 수 있어서, 뒤에 두면 "cat:2"라는 검색어와 구분되지 않는다.

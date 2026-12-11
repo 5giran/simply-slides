@@ -20,7 +20,7 @@ public record ImageView(long id, ImageStatus status, @Nullable String failureRea
 	public record Variant(int width, String url) {
 	}
 
-	/** 완료 알림을 방금 받은 이미지. 처리 결과(파일)는 아직 없다. */
+	/** 완료 알림이나 가져오기 요청을 방금 받은 이미지. 처리 결과(파일)는 아직 없다. */
 	public static ImageView processing(DeckImage image) {
 		return new ImageView(image.getId(), ImageStatus.PROCESSING, null, image.getSource(), null, null, null, null,
 				image.getAuthorName(), image.getAuthorUrl(), image.getSourceUrl());

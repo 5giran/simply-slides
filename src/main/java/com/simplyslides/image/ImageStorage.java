@@ -21,7 +21,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequ
 
 /**
  * 이미지 파일이 저장소 어디에 어떻게 놓이는지를 아는 곳.
- * 비공개 버킷: uploads/{덱 이미지 ID} (브라우저가 올린 파일, 처리가 끝나면 지운다), originals/{내용 해시} (보관하는 원본)
+ * 비공개 버킷: uploads/{덱 이미지 ID} (브라우저가 올렸거나 서버가 내려받은 파일, 처리가 끝나면 지운다), originals/{내용 해시} (보관하는 원본)
  * 공개 버킷: {내용 해시}/{가로 크기}.webp
  */
 @Component
@@ -82,6 +82,13 @@ public class ImageStorage {
 		catch (NoSuchKeyException notUploaded) {
 			return OptionalLong.empty();
 		}
+	}
+
+	/**
+	 * 서버가 내려받은 파일(Pixabay)을 브라우저가 올린 파일과 같은 자리에 둔다. 그 뒤의 처리는 업로드와 똑같다.
+	 */
+	public void putUpload(String key, byte[] bytes) {
+		s3.putObject(put -> put.bucket(privateBucket).key(key), RequestBody.fromBytes(bytes));
 	}
 
 	/** 올라온 파일을 메모리로 읽는다. 크기는 업로드 상한(20MB)을 넘지 않는다(서명에 크기가 들어 있다). */

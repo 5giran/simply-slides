@@ -339,7 +339,7 @@ class StockSearchTests {
 		pixabay.apiReplies(Reply.json("""
 				{"total":1,"totalHits":1,"hits":[{"id":7,"pageURL":"javascript:alert(1)","userURL":"https://evil.example/users/1/",
 				"previewURL":"https://cdn.pixabay.com/photo/a_150.jpg","webformatURL":"https://pixabay.com/get/a_640.jpg",
-				"webformatWidth":640,"webformatHeight":480,"user":"<b>작가</b>"}]}
+				"webformatWidth":640,"webformatHeight":480,"largeImageURL":"https://pixabay.com/get/a_1280.jpg","user":"<b>작가</b>"}]}
 				"""));
 
 		search(newQuery(), 1).andExpect(status().isOk())
