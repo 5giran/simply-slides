@@ -190,6 +190,13 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 - 해결: 서버가 `If-Match`의 `W/`를 떼고 읽는다([DeckETag](src/main/java/com/simplyslides/deck/DeckETag.java)). HTTP 표준에서 `If-Match`는 약한 ETag를 불일치로 보지만, 이 값은 내용을 비교하는 값이 아니라 서버가 준 버전 번호이고 약한 표시는 중간 서버가 붙인 것이라 숫자가 같으면 받는다.
 - 로컬과 테스트에는 CDN이 없어서 운영에서만 드러났다.
 
+### main의 이미지 빌드가 Maven Central의 429로 실패했다
+- 문제: `main`에 머지한 뒤 `image` job이 실패해 배포가 되지 않았다. 테스트(`build` job)는 통과했다. Docker 안의 Gradle이 플러그인과 의존성을 받다가 Maven Central에서 429(Too Many Requests)를 받았다.
+- 원인: 이미지 빌드가 실행될 때마다 Gradle 배포판과 의존성을 전부 새로 받고 있었다. 받은 것을 캐시 마운트(`--mount=type=cache`)에 두었는데, GitHub 러너는 실행마다 새로 떠서 마운트가 늘 비어 있다. `cache-to: type=gha`가 저장하는 것은 레이어이고 캐시 마운트의 내용은 저장하지 않는다. 성공한 이전 실행의 로그에도 매번 `Downloading gradle-9.9.3-bin.zip`이 있었다. 러너는 IP를 다른 저장소들과 함께 쓴다. 매번 전부 받는 빌드는 한도에 걸릴 기회가 그만큼 많다.
+- 해결: 의존성 받기를 소스 복사보다 앞의 레이어로 나눴다([Dockerfile](Dockerfile), [build.gradle.kts](build.gradle.kts)의 `downloadDependencies`). 이 레이어는 빌드 파일(`build.gradle.kts`, `gradle/`)이 바뀔 때만 다시 만들어지고 레이어 캐시에 실린다. 소스만 바뀐 빌드는 Maven Central에 가지 않는다.
+- 확인(로컬): 의존성 레이어를 만든 뒤 `bootJar` 단계를 네트워크 없이(`RUN --network=none`) 돌려 성공했다. Gradle 단계는 전부 받을 때 32초 + 9초, 의존성 레이어가 캐시에 있으면 9초다.
+- 감수한 것: 빌드 파일을 바꾼 빌드와 캐시가 지워진 뒤의 첫 빌드(GitHub 캐시는 7일 동안 쓰이지 않으면 지워진다)는 여전히 전부 받는다. 그때 429를 받으면 job을 다시 실행한다. 로컬에서도 빌드 파일을 바꾸면 의존성을 전부 다시 받는다(캐시 마운트를 쓸 때는 남아 있었다).
+
 ## 설계 결정
 
 ### WebP 인코딩: scrimage-webp

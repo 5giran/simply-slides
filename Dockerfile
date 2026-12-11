@@ -7,9 +7,12 @@ FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk-noble AS build
 WORKDIR /workspace
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
+# Gradle 배포판과 의존성을 소스보다 먼저 받는다. 받은 것은 이 레이어에 남는다.
+# 위에서 복사한 빌드 파일이 그대로면 Docker가 이 레이어를 캐시에서 꺼내 쓰므로, 소스만 바뀐 빌드는 Maven Central에 가지 않는다.
+# 캐시 마운트(--mount=type=cache)는 쓰지 않는다. CI 러너는 매번 새로 떠서 마운트가 늘 비어 있고, 레이어 캐시(type=gha)에도 실리지 않는다.
+RUN ./gradlew --no-daemon downloadDependencies
 COPY src/main src/main
-# Gradle 배포판과 의존성을 BuildKit 캐시에 두어 다음 빌드에서 다시 받지 않는다.
-RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar
+RUN ./gradlew --no-daemon bootJar
 
 # 2단계: 실행에는 JRE만 넣는다. 이 단계는 대상 아키텍처마다 만든다. 컴파일러와 소스가 빠져 이미지가 작아진다.
 FROM eclipse-temurin:25-jre-noble
