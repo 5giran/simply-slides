@@ -19,7 +19,7 @@ import com.simplyslides.deck.DeckRepository;
 
 /**
  * 요청이 컨트롤러에 닿기 전에 지나가는 Security 필터 묶음.
- * 편집 API(/api/deck 아래)만 편집 토큰을 요구하고 나머지는 허용한다.
+ * 편집 API(/api/deck 아래)와 소재 검색(/api/stock-photos)만 편집 토큰을 요구하고 나머지는 허용한다.
  * 모든 응답에 보안 헤더(Referrer-Policy, Content-Security-Policy)를 붙인다.
  * Actuator는 여기서 다루지 않는다. 관리 포트로 분리했고 바깥에는 nginx가 health만 연다(README "actuator는 관리 포트로 분리한다").
  */
@@ -41,6 +41,8 @@ public class SecurityConfig {
 			.authorizeHttpRequests(auth -> auth
 				// 편집 API는 단수 경로다. 토큰이 "어떤 덱인지"를 정한다. 덱 생성(/api/decks)과 공유 조회(/api/p)는 토큰 없이 열려 있다.
 				.requestMatchers("/api/deck", "/api/deck/**").authenticated()
+					// 소재 검색은 덱의 내용과 무관하지만 편집 토큰을 가진 사람만 쓴다(외부 API 한도 보호).
+					.requestMatchers(EditTokenAuthenticationFilter.STOCK_PHOTOS_PATH).authenticated()
 				.anyRequest().permitAll())
 			// 경로 규칙을 검사하는 필터(AuthorizationFilter)보다 먼저 토큰을 읽어 인증 정보를 올려 둔다.
 			// 필터를 빈으로 등록하지 않고 여기서 직접 만든다. 빈으로 두면 Spring Boot가 서블릿 필터로 한 번 더 등록한다.

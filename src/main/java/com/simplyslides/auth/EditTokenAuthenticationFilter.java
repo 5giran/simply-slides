@@ -26,6 +26,9 @@ public class EditTokenAuthenticationFilter extends OncePerRequestFilter {
 
 	private static final String BEARER = "Bearer ";
 
+	/** 소재 검색. /api/deck 아래가 아니지만 편집 토큰을 요구한다. */
+	public static final String STOCK_PHOTOS_PATH = "/api/stock-photos";
+
 	private final DeckRepository deckRepository;
 
 	public EditTokenAuthenticationFilter(DeckRepository deckRepository) {
@@ -33,14 +36,14 @@ public class EditTokenAuthenticationFilter extends OncePerRequestFilter {
 	}
 
 	/**
-	 * 편집 API(/api/deck 아래)가 아닌 요청은 건너뛴다.
+	 * 편집 토큰을 쓰는 요청(/api/deck 아래, 소재 검색)이 아니면 건너뛴다.
 	 * 인쇄용 조회(/api/print)도 Bearer 헤더를 쓰는데, 거기 실린 것은 렌더링 토큰이다. 건너뛰지 않으면 그 토큰으로 덱을 찾는 쿼리가 헛돈다.
 	 * 건너뛴 요청은 인증 정보가 없는 요청이 될 뿐이다. 경로를 잘못 판단해도 편집 API가 열리지는 않는다(401).
 	 */
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		String path = request.getRequestURI();
-		return !(path.equals("/api/deck") || path.startsWith("/api/deck/"));
+		return !(path.equals("/api/deck") || path.startsWith("/api/deck/") || path.equals(STOCK_PHOTOS_PATH));
 	}
 
 	@Override

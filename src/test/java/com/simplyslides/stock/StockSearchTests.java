@@ -1,0 +1,274 @@
+package com.simplyslides.stock;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import com.jayway.jsonpath.JsonPath;
+import com.simplyslides.TestcontainersConfiguration;
+import com.simplyslides.support.DeckApi;
+import com.simplyslides.support.DeckApi.TestDeck;
+import com.simplyslides.support.FakePixabay;
+import com.simplyslides.support.FakePixabay.Reply;
+import com.simplyslides.support.FakePixabayConfiguration;
+
+/**
+ * Issue #12 완료 조건: 무료 소재 검색 (docs/acceptance.md 4절 "검색").
+ * 실제 Pixabay 대신 가짜 서버를 부른다. 가짜 서버는 실제 Pixabay에서 받아 둔 응답을 돌려주고, 받은 요청을 기억한다.
+ * 시간 상한만 3초 대신 1초로 줄였다. 테스트끼리 캐시가 섞이지 않게 테스트마다 다른 검색어를 쓴다.
+ */
+@Import({ TestcontainersConfiguration.class, FakePixabayConfiguration.class })
+@SpringBootTest
+@AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
+class StockSearchTests {
+
+	@Autowired
+	MockMvc mockMvc;
+
+	@Autowired
+	JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	FakePixabay pixabay;
+
+	TestDeck deck;
+
+	@BeforeEach
+	void setUp() throws Exception {
+		deck = new DeckApi(mockMvc, jdbcTemplate).createDeck();
+		pixabay.reset();
+	}
+
+	@Test
+	void 검색_결과의_각_사진에_사진_ID_미리보기_주소_둘_가로세로_작가_이름_작가_링크_사진_페이지_링크가_있다() throws Exception {
+		String body = search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(true))
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+
+		// 견본(src/test/resources/pixabay/search.json)의 사진 3장
+		List<Map<String, Object>> photos = JsonPath.read(body, "$.photos");
+		assertThat(photos).hasSize(3);
+		assertThat(photos.getFirst()).containsOnlyKeys("id", "thumbnailUrl", "previewUrl", "width", "height",
+				"authorName", "authorUrl", "sourceUrl");
+		assertThat(photos.getFirst()).containsEntry("id", 113735)
+			.containsEntry("thumbnailUrl", "https://cdn.pixabay.com/photo/2013/05/26/12/14/flower-113735_150.jpg")
+			.containsEntry("width", 640)
+			.containsEntry("height", 355)
+			.containsEntry("authorName", "blizniak")
+			.containsEntry("authorUrl", "https://pixabay.com/users/817/")
+			.containsEntry("sourceUrl", "https://pixabay.com/photos/flower-rose-garden-yellow-rose-113735/");
+		assertThat((String) photos.getFirst().get("previewUrl")).startsWith("https://pixabay.com/get/").endsWith("_640.jpg");
+	}
+
+	@Test
+	void Pixabay에_보내는_요청은_사진만_모든_연령용만_한_페이지_20장이다() throws Exception {
+		search(newQuery(), 3).andExpect(status().isOk());
+
+		assertThat(pixabay.searchCalls()).hasSize(1);
+		assertThat(pixabay.searchCalls().getFirst()).containsEntry("image_type", "photo")
+			.containsEntry("safesearch", "true")
+			.containsEntry("per_page", "20")
+			.containsEntry("page", "3")
+			.containsEntry("key", FakePixabay.API_KEY);
+	}
+
+	@Test
+	void 검색어에_한글이_있으면_lang_ko_없으면_lang_en으로_보낸다() throws Exception {
+		String korean = "노란 꽃 " + UUID.randomUUID();
+		String english = "Yellow Flower " + UUID.randomUUID();
+
+		search(korean, 1).andExpect(status().isOk());
+		search(english, 1).andExpect(status().isOk());
+
+		// 검색어는 정규화한 값(소문자)이 한 덩어리로 간다. 공백과 한글이 깨지지 않는다.
+		assertThat(pixabay.searchCalls()).hasSize(2);
+		assertThat(pixabay.searchCalls().get(0)).containsEntry("lang", "ko").containsEntry("q", korean);
+		assertThat(pixabay.searchCalls().get(1)).containsEntry("lang", "en").containsEntry("q", english.toLowerCase());
+	}
+
+	@Test
+	void 검색어의_특수_문자는_다른_파라미터가_되지_않는다() throws Exception {
+		String query = "cat&safesearch=false&per_page=200 #+ " + UUID.randomUUID();
+
+		search(query, 1).andExpect(status().isOk());
+
+		assertThat(pixabay.searchCalls().getFirst()).containsEntry("q", query)
+			.containsEntry("safesearch", "true")
+			.containsEntry("per_page", "20");
+	}
+
+	@Test
+	void 페이지가_0이나_26이면_또는_검색어가_비었거나_100자를_넘으면_400이고_Pixabay_호출은_0번이다() throws Exception {
+		search("cat", 0).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		search("cat", 26).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		search("", 1).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		search("   ", 1).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		search("a".repeat(101), 1).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		// 검색어가 아예 없거나 페이지가 숫자가 아닌 요청
+		mockMvc.perform(get("/api/stock-photos").header(HttpHeaders.AUTHORIZATION, deck.bearer()))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+		mockMvc.perform(get("/api/stock-photos").param("query", "cat")
+				.param("page", "two")
+				.header(HttpHeaders.AUTHORIZATION, deck.bearer()))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+		assertThat(pixabay.apiCalls()).isEmpty();
+	}
+
+	@Test
+	void 페이지를_보내지_않으면_1쪽이다() throws Exception {
+		mockMvc.perform(get("/api/stock-photos").param("query", newQuery()).header(HttpHeaders.AUTHORIZATION, deck.bearer()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.photos.length()").value(3));
+
+		assertThat(pixabay.searchCalls().getFirst()).containsEntry("page", "1");
+	}
+
+	@Test
+	void Pixabay가_시간_상한_안에_응답하지_않으면_빈_목록과_200을_반환한다() throws Exception {
+		pixabay.apiReplies(Reply.json(FakePixabay.fixture("search.json")).after(FakePixabayConfiguration.TOO_SLOW));
+
+		long begin = System.nanoTime();
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(false))
+			.andExpect(jsonPath("$.photos").isEmpty());
+
+		// 가짜 서버의 지연(3초)을 다 기다리지 않고 상한(테스트에서는 1초)에서 끊었다.
+		assertThat(Duration.ofNanos(System.nanoTime() - begin)).isLessThan(Duration.ofMillis(2500));
+	}
+
+	@Test
+	void Pixabay가_429나_500을_반환하면_빈_목록과_200을_반환한다() throws Exception {
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "1"));
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(false))
+			.andExpect(jsonPath("$.photos").isEmpty());
+
+		pixabay.apiReplies(Reply.error(500, "Internal Server Error"));
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(false))
+			.andExpect(jsonPath("$.photos").isEmpty());
+	}
+
+	@Test
+	void Pixabay가_JSON이_아닌_것을_200으로_주거나_키가_틀렸다고_해도_빈_목록과_200이다() throws Exception {
+		pixabay.apiReplies(Reply.json("<html>maintenance</html>"));
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+
+		pixabay.apiReplies(Reply.error(400, FakePixabay.fixture("invalid-key.txt")));
+		search(newQuery(), 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+	}
+
+	@Test
+	void 결과가_없으면_빈_목록이고_available은_true다() throws Exception {
+		pixabay.apiReplies(Reply.json("{\"total\":0,\"totalHits\":0,\"hits\":[]}"));
+
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(true))
+			.andExpect(jsonPath("$.photos").isEmpty());
+	}
+
+	@Test
+	void 결과의_끝을_넘은_페이지는_빈_목록이고_available은_true다() throws Exception {
+		// 실제 Pixabay가 27쪽에 준 응답(400과 글자 한 줄)
+		pixabay.apiReplies(Reply.error(400, FakePixabay.fixture("page-out-of-range.txt")));
+
+		search(newQuery(), 7).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(true))
+			.andExpect(jsonPath("$.photos").isEmpty());
+	}
+
+	@Test
+	void 작가_링크와_사진_페이지_링크는_pixabay_주소일_때만_내려간다() throws Exception {
+		pixabay.apiReplies(Reply.json("""
+				{"total":1,"totalHits":1,"hits":[{"id":7,"pageURL":"javascript:alert(1)","userURL":"https://evil.example/users/1/",
+				"previewURL":"https://cdn.pixabay.com/photo/a_150.jpg","webformatURL":"https://pixabay.com/get/a_640.jpg",
+				"webformatWidth":640,"webformatHeight":480,"user":"<b>작가</b>"}]}
+				"""));
+
+		search(newQuery(), 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.photos[0].id").value(7))
+			// 이름은 받은 글자 그대로다(HTML로 바꾸지 않는다). 화면이 텍스트로 넣는다.
+			.andExpect(jsonPath("$.photos[0].authorName").value("<b>작가</b>"))
+			.andExpect(jsonPath("$.photos[0].authorUrl").doesNotExist())
+			.andExpect(jsonPath("$.photos[0].sourceUrl").doesNotExist());
+	}
+
+	@Test
+	void 응답과_서버_로그_어디에도_Pixabay_API_키가_없다(CapturedOutput output) throws Exception {
+		// 성공, 시간 초과, 오류 응답, 연결 실패가 아닌 한도 초과까지 한 번씩 지나간다.
+		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+		pixabay.apiReplies(Reply.json("{}").after(FakePixabayConfiguration.TOO_SLOW));
+		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+		pixabay.apiReplies(Reply.error(500, "boom"));
+		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+		pixabay.apiReplies(Reply.error(429, "[ERROR 429] API rate limit exceeded").withHeader("X-RateLimit-Reset", "1"));
+		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+		pixabay.apiReplies(Reply.json("not json"));
+		assertNoKey(search(newQuery(), 1).andReturn().getResponse());
+
+		// 가짜 서버는 키를 받았다(보내긴 보냈다). 실패가 로그에 남았지만 키는 없다.
+		assertThat(pixabay.apiCalls()).allSatisfy(params -> assertThat(params).containsEntry("key", FakePixabay.API_KEY));
+		assertThat(output.getAll()).contains("소재 검색을 할 수 없음").doesNotContain(FakePixabay.API_KEY);
+	}
+
+	@Test
+	void 편집_토큰_없이_검색하면_401이다() throws Exception {
+		mockMvc.perform(get("/api/stock-photos").param("query", "cat").param("page", "1"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+		mockMvc.perform(get("/api/stock-photos").param("query", "cat")
+				.param("page", "1")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + deck.shareToken()))
+			.andExpect(status().isUnauthorized());
+
+		assertThat(pixabay.apiCalls()).isEmpty();
+	}
+
+	private static void assertNoKey(MockHttpServletResponse response) throws Exception {
+		assertThat(response.getStatus()).isEqualTo(200);
+		assertThat(response.getContentAsString()).doesNotContain(FakePixabay.API_KEY);
+		for (String name : response.getHeaderNames()) {
+			assertThat(response.getHeaders(name)).as(name).noneMatch(value -> value.contains(FakePixabay.API_KEY));
+		}
+	}
+
+	private ResultActions search(String query, int page) throws Exception {
+		return mockMvc.perform(get("/api/stock-photos").param("query", query)
+			.param("page", Integer.toString(page))
+			.header(HttpHeaders.AUTHORIZATION, deck.bearer()));
+	}
+
+	// 테스트마다 다른 검색어(캐시가 섞이지 않는다).
+	private static String newQuery() {
+		return "flower " + UUID.randomUUID();
+	}
+
+}

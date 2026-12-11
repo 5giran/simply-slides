@@ -1,0 +1,38 @@
+{
+  "total": 1,
+  "totalHits": 1,
+  "hits": [
+    {
+      "id": 113735,
+      "pageURL": "https://pixabay.com/photos/flower-rose-garden-yellow-rose-113735/",
+      "type": "photo",
+      "tags": "flower, rose, garden, yellow rose, yellow flower, petals, bloom, blossom, flowering plant, ornamental plant, plant, flora, nature, closeup",
+      "previewURL": "https://cdn.pixabay.com/photo/2013/05/26/12/14/flower-113735_150.jpg",
+      "previewWidth": 150,
+      "previewHeight": 83,
+      "webformatURL": "https://pixabay.com/get/g5525674871c720a9926c81b274e06a5f5997ba9bf1cb22312b52a3f326f40267b9c5c209ed27d23c410411f0777efd3e_640.jpg",
+      "webformatWidth": 640,
+      "webformatHeight": 355,
+      "largeImageURL": "https://pixabay.com/get/g158df57a08ee7a1cd8167a97f482185428f7f53cead30300100de9b4b7001bf54a4da8e20d9b17303207ca85462a7543a3e1444855db0901afb918cf68cde8a1_1280.jpg",
+      "imageWidth": 2410,
+      "imageHeight": 1337,
+      "imageSize": 299425,
+      "views": 184577,
+      "downloads": 75316,
+      "collections": 373,
+      "likes": 361,
+      "comments": 58,
+      "user_id": 817,
+      "user": "blizniak",
+      "userImageURL": "https://cdn.pixabay.com/user/2013/06/28/17-07-05-714_250x250.jpg",
+      "noAiTraining": false,
+      "isAiGenerated": false,
+      "isGRated": true,
+      "isLowQuality": false,
+      "userURL": "https://pixabay.com/users/817/",
+      "name": "flower, rose, garden",
+      "heading": "Yellow rose close-up Photo",
+      "description": "Close-up of a vibrant yellow rose bloom with soft green garden background."
+    }
+  ]
+}
