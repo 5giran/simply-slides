@@ -65,3 +65,39 @@ test('처리 중인 사진이 있어 거절되면 코드가 아니라 문장으�
 	assert.match(message, /처리 중인 사진/);
 	assert.equal(/[A-Z]{2,}_|409/.test(message), false);
 });
+
+// ── 무료 소재 ──
+
+test('소재 검색은 검색어를 주소에 안전하게 담아 보내고, 편집 토큰은 헤더로만 보낸다', async () => {
+	const calls = fakeFetch(200, { body: { available: true, photos: [] } });
+
+	const { data } = await editApi('edit-token').searchStockPhotos('노란 꽃&page=9', 2);
+
+	assert.equal(calls[0].method, 'GET');
+	assert.equal(calls[0].path, `/api/stock-photos?query=${encodeURIComponent('노란 꽃&page=9')}&page=2`);
+	assert.deepEqual(calls[0].headers, { Authorization: 'Bearer edit-token' });
+	assert.equal(calls[0].path.includes('edit-token'), false);
+	assert.deepEqual(data, { available: true, photos: [] });
+});
+
+test('소재 가져오기는 사진 ID만 보낸다(주소와 작가는 서버가 Pixabay에서 받는다)', async () => {
+	const calls = fakeFetch(202, { body: { id: 12, status: 'PROCESSING', source: 'PIXABAY' } });
+
+	const { data } = await editApi('edit-token').importStockPhoto(113735);
+
+	assert.equal(calls[0].method, 'POST');
+	assert.equal(calls[0].path, '/api/deck/images/pixabay');
+	assert.equal(calls[0].body, JSON.stringify({ photoId: 113735 }));
+	assert.equal(data.id, 12);
+});
+
+test('가져오기가 거절되면 서버가 알려 준 Retry-After(초)를 에러에 담는다', async () => {
+	fakeFetch(503, { body: { code: 'STOCK_UNAVAILABLE' }, headers: { 'Retry-After': '10' } });
+
+	await assert.rejects(editApi('edit-token').importStockPhoto(1), (error) => {
+		assert.ok(error instanceof ApiError);
+		assert.deepEqual([error.status, error.code, error.retryAfter], [503, 'STOCK_UNAVAILABLE', 10]);
+		assert.doesNotMatch(errorMessage(error), /STOCK_UNAVAILABLE|503/);
+		return true;
+	});
+});

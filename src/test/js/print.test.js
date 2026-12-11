@@ -49,3 +49,16 @@ test('슬라이드 글자는 문자열 그대로 들어간다(HTML로 해석하�
 	assert.ok(texts(tree).includes('<script>alert(1)</script>'));
 	assert.equal(elements(tree).some((node) => node.tag === 'script'), false);
 });
+
+test('가져온 사진의 출처 표기는 PDF에서도 눌리는 링크다. 올린 사진에는 없다', () => {
+	const credited = { ...deck, images: [{ ...deck.images[0], source: 'PIXABAY', authorName: 'blizniak', authorUrl: 'https://pixabay.com/users/817/', sourceUrl: 'https://pixabay.com/photos/flower-113735/' }] };
+
+	const links = elements(printView(credited)).filter((node) => node.tag === 'a');
+
+	assert.deepEqual(links.map((node) => [texts(node).join(''), node.attrs.href]), [
+		['blizniak', 'https://pixabay.com/users/817/'],
+		['Pixabay', 'https://pixabay.com/photos/flower-113735/'],
+	]);
+	assert.equal(byClass(printView(credited), 'slide__credit').length, 1);
+	assert.equal(byClass(printView(deck), 'slide__credit').length, 0);
+});

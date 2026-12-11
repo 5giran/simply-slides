@@ -112,6 +112,10 @@ export function editApi(token) {
 		completeImageUpload: (imageId) => request('POST', `/api/deck/images/${imageId}/complete`, { token }),
 		getImage: (imageId) => request('GET', `/api/deck/images/${imageId}`, { token }),
 		deleteImage: (etag, imageId) => request('DELETE', `/api/deck/images/${imageId}`, { token, ifMatch: etag }),
+		// 무료 소재(Pixabay). 서버가 대신 부른다. 검색은 실패해도 200이고 본문의 available로 구분한다.
+		// 가져오기는 사진 ID만 보낸다(주소와 작가는 서버가 Pixabay에서 받는다). 202 뒤는 올린 사진과 같이 getImage로 결과를 묻는다.
+		searchStockPhotos: (query, page) => request('GET', `/api/stock-photos?query=${encodeURIComponent(query)}&page=${page}`, { token }),
+		importStockPhoto: (photoId) => request('POST', '/api/deck/images/pixabay', { token, body: { photoId } }),
 		// PDF. 서버가 지금 저장된 덱 버전으로 만든다(If-Match 없음). 응답이 READY면 바로 받을 수 있고, 아니면 작업을 조회한다.
 		requestPdf: () => request('POST', '/api/deck/pdf', { token }),
 		getPdf: (jobId) => request('GET', `/api/deck/pdf/${jobId}`, { token }),
@@ -141,6 +145,7 @@ const MESSAGES = {
 	UPLOAD_NOT_FOUND: '사진이 올라가지 않았어요. 다시 올려 주세요.',
 	UPLOAD_REJECTED: '사진을 올리지 못했어요. 다시 올려 주세요.',
 	QUEUE_FULL: '지금 처리할 사진이 많아요. 잠시 뒤에 다시 올려 주세요.',
+	STOCK_UNAVAILABLE: '지금은 무료 소재를 가져올 수 없어요. 잠시 뒤에 다시 해 주세요.',
 	INVALID_TOKEN: '이 편집 링크는 쓸 수 없어요.',
 	NOT_FOUND: '찾을 수 없어요. 이미 지워졌을 수 있어요.',
 	IMAGES_PROCESSING: '처리 중인 사진이 있어요. 처리가 끝난 뒤에 다시 해 주세요.',

@@ -20,7 +20,7 @@ function ready(id, extra = {}) {
 }
 
 const noop = () => {};
-const actions = { upload: noop, pick: noop, selectField: noop, setFit: noop, setAnchor: noop, remove: noop };
+const actions = { upload: noop, toggleStock: noop, pick: noop, selectField: noop, setFit: noop, setAnchor: noop, remove: noop };
 const buttons = (tree) => elements(tree).filter((node) => node.tag === 'button');
 const label = (node) => texts(node).join('');
 const buttonOf = (tree, text) => buttons(tree).find((node) => label(node).startsWith(text));
@@ -84,13 +84,40 @@ test('주소만 받고 올리지 않은 이미지와 예전에 실패한 이미�
 
 // ── 패널 ──
 
-test('출처 버튼: 사진 올리기를 누를 수 있고 무료 소재는 준비 중이다', () => {
-	const tree = imagePanelView(model(), actions);
+test('출처 버튼: 사진 올리기와 무료 소재를 누를 수 있고, 처음에는 이 덱의 이미지가 보인다', () => {
+	let toggled = 0;
+	const tree = imagePanelView(model(), { ...actions, toggleStock: () => toggled++ });
 
+	buttonOf(tree, '무료 소재').attrs.onclick({});
+
+	assert.equal(toggled, 1);
 	assert.equal(buttonOf(tree, '사진 올리기').attrs.disabled, undefined);
-	assert.equal(buttonOf(tree, '무료 소재').attrs.disabled, true);
-	assert.equal(label(buttonOf(tree, '무료 소재')), '무료 소재준비 중');
+	assert.equal(buttonOf(tree, '무료 소재').attrs.disabled, undefined);
+	assert.equal(label(buttonOf(tree, '무료 소재')), '무료 소재');
+	assert.equal(buttonOf(tree, '무료 소재').attrs['aria-pressed'], 'false');
 	assert.ok(texts(tree).includes('이 덱에서 쓴 이미지'));
+});
+
+test('무료 소재를 켜면 이 덱의 이미지와 지금 칸의 조정을 접고, 출처 버튼은 그대로 둔다', () => {
+	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1 } });
+	const failed = { id: 3, status: 'FAILED', failureReason: 'DECODE_FAILED' };
+
+	const tree = imagePanelView(model({ slide, field: 'image', images: [ready(1), failed], failures: new Set([3]), stockOpen: true }), actions);
+
+	assert.equal(buttonOf(tree, '무료 소재').attrs['aria-pressed'], 'true');
+	// 검색이 안 되는 동안에도 올리기로 갈 수 있다.
+	assert.equal(buttonOf(tree, '사진 올리기').attrs.disabled, undefined);
+	assert.equal(texts(tree).includes('이 덱에서 쓴 이미지'), false);
+	assert.equal(byClass(tree, 'image-grid').length, 0);
+	assert.equal(byClass(tree, 'image-notices').length, 0);
+	assert.equal(byClass(tree, 'image-panel__group').length, 0);
+});
+
+test('무료 소재를 켜도 사진이 어디에 들어가는지는 계속 보인다(새 장 안내, 구성원 고르기)', () => {
+	const team = slideOf('TEAM', { members: [{ name: '가' }, { name: '나' }] });
+
+	assert.ok(texts(imagePanelView(model({ creating: '사진 꽉', stockOpen: true }), actions)).some((text) => text.startsWith('사진 꽉 장에 넣을 사진을')));
+	assert.ok(buttonOf(imagePanelView(model({ slide: team, field: 'members.0.image', stockOpen: true }), actions), '나'));
 });
 
 test('쓸 수 있는 사진은 누르는 칸으로 그리고, 누르면 그 이미지의 ID를 넘긴다', () => {

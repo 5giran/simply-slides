@@ -1,4 +1,5 @@
 // 이미지 패널(편집 화면에서 아래에서 올라오는 판)의 내용: 출처 버튼 + 이 덱에서 쓴 이미지.
+// [무료 소재]를 켜면 "이 덱에서 쓴 이미지" 자리에 검색이 온다. 검색의 내용은 stock-photos.js가 그린다.
 // 지금 칸에 사진이 있으면 표시 방식(채우기 ↔ 전체 보이기), 보일 위치(기준점 버튼 3개), 사진 빼기도 여기서 한다.
 // 사진을 길게 누르면 덱에서 지운다(전체보기에서 슬라이드를 지우는 것과 같은 조작). 길게 누르기를 듣는 일은 edit.js가 한다.
 // 순수 함수만 있다(상태 → 트리). 상태를 바꾸고 서버와 이야기하는 일은 edit.js가 한다.
@@ -91,9 +92,11 @@ export function unusedFailures(images, slides) {
  * @param model.field 사진을 넣을 칸의 경로('image', 'members.1.image'). 이 장에 이미지 칸이 없으면 null
  * @param model.creating 새 장에 넣을 사진을 고르는 중이면 그 레이아웃의 이름
  * @param model.images, model.uploads, model.failures panelItems와 같다
- * @param actions { upload(), pick(event, imageId), selectField(field), setFit(fit), setAnchor(anchor), remove() }
+ * @param model.stockOpen 무료 소재 검색을 보는 중인가. 그동안에는 지금 칸의 조정과 이 덱의 이미지를 접어 둔다
+ *   (검색 결과가 들어갈 자리를 비운다). 출처 버튼은 그대로 있어서 올리기와 이 덱의 이미지로 언제든 돌아간다
+ * @param actions { upload(), toggleStock(), pick(event, imageId), selectField(field), setFit(fit), setAnchor(anchor), remove() }
  */
-export function imagePanelView({ slide = null, field = null, creating = null, images, uploads, failures }, actions) {
+export function imagePanelView({ slide = null, field = null, creating = null, images, uploads, failures, stockOpen = false }, actions) {
 	const byId = imageMap(images);
 	const kind = slide ? imageSlotKind(slide.layout) : null;
 	const slot = slide && field ? getField(slide.content, field) ?? null : null;
@@ -102,12 +105,19 @@ export function imagePanelView({ slide = null, field = null, creating = null, im
 		creating && h('p', { class: 'dialog__text' }, [`${creating} 장에 넣을 사진을 골라 주세요. 고르면 새 장이 만들어져요.`]),
 		slide && kind === null && h('p', { class: 'dialog__text' }, ['이 장에는 사진 칸이 없어요. [새 장]에서 사진 꽉이나 사진+글을 고르면 사진을 넣을 수 있어요.']),
 		kind === 'member' && memberButtons(slide, field, actions),
-		slot && adjustment(slide, kind, slot, byId, actions),
+		slot && !stockOpen && adjustment(slide, kind, slot, byId, actions),
 		h('div', { class: 'button-row' }, [
 			button({ icon: 'upload', label: '사진 올리기', kind: 'primary', 'data-key': 'upload', onclick: actions.upload }),
-			// 무료 소재 검색은 서버 기능이 아직 없다.
-			button({ icon: 'search', label: '무료 소재', note: '준비 중', disabled: true }),
+			// 켜고 끄는 버튼이다(아래 막대의 [전체보기]와 같은 방식). 켜면 아래가 검색으로 바뀌고, 다시 누르면 이 덱의 이미지로 돌아온다.
+			button({ icon: 'search', label: '무료 소재', 'aria-pressed': String(stockOpen), 'data-key': 'stock', onclick: actions.toggleStock }),
 		]),
+		...(stockOpen ? [] : library(tiles, notices, slot, actions)),
+	]);
+}
+
+// 이 덱에서 쓴 이미지: 실패 문장 + 격자.
+function library(tiles, notices, slot, actions) {
+	return [
 		notices.length > 0 && h('ul', { class: 'image-notices' }, notices.map((message) => h('li', { class: 'image-notice' }, [message]))),
 		h('h2', { class: 'dialog__subtitle' }, ['이 덱에서 쓴 이미지']),
 		// 숨은 조작(길게 누르기)은 글자로 알려 준다. 지울 수 있는 사진이 있을 때만 보인다.
@@ -115,7 +125,7 @@ export function imagePanelView({ slide = null, field = null, creating = null, im
 		tiles.length === 0
 			? h('p', { class: 'empty' }, ['아직 올린 사진이 없어요.'])
 			: h('ul', { class: 'image-grid' }, tiles.map((tile) => h('li', {}, [tile.image ? imageTile(tile, slot, actions) : statusTile(tile)]))),
-	]);
+	];
 }
 
 // 구성원 페이지: 누구의 사진인지 고른다.

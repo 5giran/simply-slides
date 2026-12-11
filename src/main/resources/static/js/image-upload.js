@@ -72,6 +72,8 @@ const FAILURE_MESSAGES = {
 	UNSUPPORTED_FORMAT: 'JPEG, PNG, WebP 사진이 아니에요. 다른 형식으로 저장해서 올려 주세요.',
 	DECODE_FAILED: '파일이 깨져서 열 수 없어요. 다른 사진을 올려 주세요.',
 	PROCESSING_TIMEOUT: '처리가 오래 걸려 멈췄어요. 다시 올려 주세요.',
+	// 무료 소재에서 가져온 사진만 이 이유로 실패한다. 다시 넣으면 서버가 새 주소로 받는다.
+	DOWNLOAD_FAILED: 'Pixabay에서 사진을 내려받지 못했어요. 무료 소재에서 다시 넣어 주세요.',
 };
 
 /** 실패한 이미지에 보여 줄 문장. 이유가 없으면(서버 쪽 문제) 다시 올려 보라고 한다. */

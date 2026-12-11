@@ -47,6 +47,14 @@ export function safeImageUrl(value) {
 	}
 }
 
+/**
+ * Pixabay가 준 링크(작가 페이지, 사진 페이지)는 `https://pixabay.com/`으로 시작할 때만 쓴다. 아니면 null이고, 화면은 링크 없이 글자만 보여 준다.
+ * 서버도 같은 검사를 거쳐 저장하지만 href에 넣는 쪽에서 한 번 더 본다. 끝의 /까지 맞춰 보므로 `pixabay.com.evil.example`은 통과하지 못한다.
+ */
+export function pixabayLink(value) {
+	return typeof value === 'string' && value.startsWith('https://pixabay.com/') ? value : null;
+}
+
 /** 이미지의 가로세로 비율. 서버가 준 가로세로가 양의 정수일 때만 믿는다. 없으면 null. */
 export function imageRatio(image) {
 	const { width, height } = image ?? {};
