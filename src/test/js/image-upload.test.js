@@ -216,3 +216,10 @@ test('실패 이유는 코드가 아니라 다음에 할 일을 알 수 있는 �
 	}
 	assert.notEqual(failureMessage('DECODE_FAILED'), failureMessage('UNSUPPORTED_FORMAT'));
 });
+
+test('가져온 사진의 내려받기 실패는 올리기와 다른 문장이다(올린 적이 없으니 다시 올리라고 하지 않는다)', () => {
+	const message = failureMessage('DOWNLOAD_FAILED');
+
+	assert.match(message, /내려받지 못했어요.*다시 넣어/);
+	assert.doesNotMatch(message, /올려|[A-Z]{2,}_/);
+});

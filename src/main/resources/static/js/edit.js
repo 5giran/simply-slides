@@ -16,6 +16,10 @@ import {
 } from './slide-content.js';
 import { openPlayer } from './player.js';
 import { slideTree } from './slide-render.js';
+import {
+	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
+	stockPreviewView, stockResultsView, stockSearchView,
+} from './stock-photos.js';
 import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, onLongPress, openDialog, toast } from './ui.js';
 
 const state = {
@@ -27,6 +31,7 @@ const state = {
 	uploads: [], // 올리는 중인 파일: { key, step: 'queued' | 'preparing' | 'uploading' | 'waiting' | 'failed', message }
 	imageFailures: new Set(), // 이 화면을 연 뒤에 실패한 이미지의 ID. 패널이 이유를 문장으로 보여 준다
 	panel: null, // 열려 있는 이미지 패널: { slideId, field, create }. create는 새 장을 만드는 중일 때 { layout, text }
+	stock: newStockState(), // 무료 소재 검색(stock-photos.js). 패널을 닫아도 남아서, 다시 열면 보던 결과로 돌아간다
 	index: 0, // 보고 있는 슬라이드의 순서
 	view: 'slide', // 'slide'(한 장 편집) | 'overview'(전체보기)
 	movingId: null, // 전체보기에서 옮기려고 고른 슬라이드의 ID. 없으면 null
@@ -309,8 +314,8 @@ async function addItem() {
 // 슬라이드에 사진을 넣는 것은 슬라이드 내용 수정이라 saveContent(mutate)를 거친다.
 // 이미지 삭제도 덱 버전을 올리는 요청이라 mutate를 거친다(아래 "이미지 지우기").
 
-// 결과를 기다리는 중인 이미지의 ID. 같은 이미지를 두 번 조회하지 않게 한다.
-const watching = new Set();
+// 결과를 기다리는 중인 이미지: ID → 끝나면 그 이미지를 주는 약속. 같은 이미지를 두 번 조회하지 않게 한다.
+const watching = new Map();
 // 파일은 한 장씩 줄여서 올린다. 큰 사진을 푸는 메모리가 한 장 몫으로 묶이고, 서버 대기열에도 한 장씩 들어간다.
 // 처리 결과는 기다리지 않고 다음 장으로 넘어간다.
 let uploadQueue = Promise.resolve();
@@ -343,36 +348,46 @@ function watchProcessingImages() {
 	state.images.filter((image) => image.status === 'PROCESSING').forEach((image) => watchImage(image.id));
 }
 
-/** 이미지 하나의 처리가 끝날 때까지 조회하고 결과를 목록에 반영한다. */
-async function watchImage(imageId) {
-	if (watching.has(imageId)) {
-		return;
+/**
+ * 이미지 하나의 처리가 끝날 때까지 조회하고 결과를 목록에 반영한다.
+ *
+ * @returns 끝난 이미지(READY나 FAILED)를 주는 약속. 결과를 알 수 없으면 null(오래 걸려 그만 기다렸거나, 기록이 사라졌거나, 토큰이 바뀜).
+ *   올린 사진은 결과를 기다리지 않고 넘어가고, 무료 소재의 [넣기]는 이 결과를 받아 칸에 넣는다
+ */
+function watchImage(imageId) {
+	if (!watching.has(imageId)) {
+		watching.set(imageId, settleImage(imageId));
 	}
-	watching.add(imageId);
+	return watching.get(imageId);
+}
+
+async function settleImage(imageId) {
+	let image;
 	try {
-		const image = await waitForImage(api, imageId);
-		// null이면 오래 기다려도 끝나지 않은 것이다. 처리 중으로 두고, 목록을 다시 읽을 때 이어서 기다린다.
-		if (image) {
-			if (image.status === 'FAILED') {
-				state.imageFailures.add(image.id);
-			}
-			// 같은 사진을 다시 올렸으면 응답의 id가 먼저 있던 이미지의 것이다. 요청한 ID의 줄은 없어진다.
-			state.images = upsertImage(state.images, imageId, image);
-		}
+		image = await waitForImage(api, imageId);
 	}
 	catch (error) {
 		watching.delete(imageId);
 		if (error instanceof ApiError && error.status === 401) {
-			return;
+			return null;
 		}
 		// 404: 합쳐진 기록이 사라졌다. 이 줄을 지우고 서버의 목록을 다시 읽는다(사진은 먼저 있던 이미지로 목록에 있다).
-		state.images = state.images.filter((image) => image.id !== imageId);
+		state.images = state.images.filter((candidate) => candidate.id !== imageId);
 		toast('사진 하나의 처리 결과를 확인하지 못해 목록을 다시 불러왔어요.');
 		await refreshImages();
-		return;
+		return null;
 	}
 	watching.delete(imageId);
+	// null이면 오래 기다려도 끝나지 않은 것이다. 처리 중으로 두고, 목록을 다시 읽을 때 이어서 기다린다.
+	if (image) {
+		if (image.status === 'FAILED') {
+			state.imageFailures.add(image.id);
+		}
+		// 같은 사진을 다시 올렸으면 응답의 id가 먼저 있던 이미지의 것이다. 요청한 ID의 줄은 없어진다.
+		state.images = upsertImage(state.images, imageId, image);
+	}
 	renderImages();
+	return image;
 }
 
 /** 고른 파일들을 올리는 줄에 세운다. */
@@ -470,10 +485,20 @@ async function openImagePanel({ field = null, create = null } = {}) {
 	};
 	// 지난번에 보여 준 올리기 실패는 치운다.
 	state.uploads = state.uploads.filter((upload) => upload.step !== 'failed');
+	// 패널은 항상 이 덱의 이미지부터 보여 준다. 검색 결과는 남아 있어서 [무료 소재]를 누르면 보던 곳으로 돌아간다.
+	state.stock.open = false;
 	refreshImages();
 	const closed = openDialog({
 		title: '이미지',
 		sheet: true,
+		// [검색] 버튼과 검색 칸의 Enter는 이 대화상자 폼의 제출로 온다. 검색만 하고 닫지 않는다.
+		onSubmit: (value) => {
+			if (value === 'stock-search') {
+				searchStock();
+				return false;
+			}
+			return true;
+		},
 		body: [
 			// 파일 고르기는 다시 그려지는 곳 바깥에 둔다. 고르는 사이에 패널이 다시 그려져도 고른 파일을 잃지 않는다.
 			h('input', {
@@ -490,10 +515,22 @@ async function openImagePanel({ field = null, create = null } = {}) {
 				},
 			}),
 			h('div', { class: 'image-panel' }, [panelTree()]),
+			// 무료 소재 검색. 검색어 입력 줄은 다시 그려지는 곳 바깥에 둔다(치는 중에 바뀌면 한글 조합이 끊기고 자판이 내려간다).
+			// 결과만 renderStock이 다시 그린다. [무료 소재]를 켜기 전에는 숨겨 둔다.
+			h('div', { class: 'stock-panel', hidden: true }, [
+				stockSearchView(state.stock.query),
+				h('div', { class: 'stock-panel__results' }),
+			]),
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
 	listenForImageDelete(document.querySelector('.image-panel'));
+	// 결과를 보던 위치를 기억한다. 패널을 닫았다 열어도, 이 덱의 이미지를 보다 돌아와도 그 자리에서 이어 본다.
+	panelDialog().addEventListener('scroll', (event) => {
+		if (state.stock.open) {
+			state.stock.scrollTop = event.currentTarget.scrollTop;
+		}
+	}, { passive: true });
 	await closed;
 	state.panel = null;
 	// 패널을 닫으면 실패 문장도 닫힌다. 문장으로 알린 실패한 이미지는 더 쓸 데가 없으므로 덱에서 지운다.
@@ -521,6 +558,10 @@ function panelSlide() {
 	return state.deck.slides.find((slide) => slide.id === state.panel?.slideId) ?? null;
 }
 
+function panelDialog() {
+	return document.querySelector('.image-panel')?.closest('dialog') ?? null;
+}
+
 function panelTree() {
 	return imagePanelView({
 		slide: panelSlide(),
@@ -529,6 +570,7 @@ function panelTree() {
 		images: state.images,
 		uploads: state.uploads,
 		failures: state.imageFailures,
+		stockOpen: state.stock.open,
 	}, panelActions);
 }
 
@@ -556,8 +598,48 @@ function changeSlot(change) {
 	render();
 }
 
+/** 지금 패널이 가리키는 자리에 이 이미지를 넣는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만든다. */
+function placeImage(imageId) {
+	const { create, field } = state.panel;
+	if (create) {
+		addSlide(create.layout, newContent(create.layout, create.text, { imageId }));
+		return;
+	}
+	const slide = panelSlide();
+	const current = getField(slide.content, field);
+	if (current?.imageId !== imageId) {
+		// 사진을 바꾸면 보일 영역은 버린다(영역은 사진의 비율에 맞춰 만든 값이다). 표시 방식은 그대로 둔다.
+		saveContent(slide, setImage(slide.content, field, current?.fit ? { imageId, fit: current.fit } : { imageId }));
+		render();
+	}
+}
+
 const panelActions = {
-	upload: (event) => event.currentTarget.closest('dialog').querySelector('.image-panel__file').click(),
+	upload: (event) => {
+		const picker = event.currentTarget.closest('dialog').querySelector('.image-panel__file');
+		// 올리는 과정(줄이는 중 → 처리 중)은 이 덱의 이미지에 보인다. 검색을 보던 중이면 그쪽으로 돌아간다.
+		if (state.stock.open) {
+			panelActions.toggleStock();
+		}
+		picker.click();
+	},
+
+	// [무료 소재]: "이 덱에서 쓴 이미지" 자리를 검색으로 바꾸거나 되돌린다.
+	toggleStock: () => {
+		state.stock.open = !state.stock.open;
+		renderPanel();
+		renderStock();
+		const dialog = panelDialog();
+		if (!state.stock.open) {
+			dialog.scrollTop = 0;
+			return;
+		}
+		// 보던 결과가 있으면 그 자리로, 없으면 바로 칠 수 있게 검색 칸으로 간다.
+		dialog.scrollTop = state.stock.scrollTop;
+		if (state.stock.page === 0 && !state.stock.loading) {
+			stockInput().focus();
+		}
+	},
 
 	selectField: (field) => {
 		state.panel.field = field;
@@ -566,23 +648,12 @@ const panelActions = {
 
 	// 사진을 누르면 지금 칸에 넣고 패널을 닫는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만든다.
 	pick: (event, imageId) => {
-		const { create, field } = state.panel;
-		const slide = panelSlide();
-		if (!create && !field) {
+		if (!hasImageTarget()) {
 			toast('이 장에는 사진 칸이 없어요.');
 			return;
 		}
 		closeDialog(event, 'picked');
-		if (create) {
-			addSlide(create.layout, newContent(create.layout, create.text, { imageId }));
-			return;
-		}
-		const current = getField(slide.content, field);
-		if (current?.imageId !== imageId) {
-			// 사진을 바꾸면 보일 영역은 버린다(영역은 사진의 비율에 맞춰 만든 값이다). 표시 방식은 그대로 둔다.
-			saveContent(slide, setImage(slide.content, field, current?.fit ? { imageId, fit: current.fit } : { imageId }));
-			render();
-		}
+		placeImage(imageId);
 	},
 
 	// 표시 방식. 전체 보이기로 바꿔도 보일 영역은 남겨서, 채우기로 돌아오면 고른 위치가 그대로다.
@@ -600,6 +671,201 @@ const panelActions = {
 		render();
 	},
 };
+
+// 패널이 사진을 넣을 자리를 가리키고 있는가(새 장을 만드는 중이거나, 지금 장에 이미지 칸이 있다).
+function hasImageTarget() {
+	return state.panel !== null && (state.panel.create !== null || state.panel.field !== null);
+}
+
+// ── 무료 소재(Pixabay): 검색 → 크게 보기 → 넣기 ──
+// 검색 상태는 state.stock 하나다(stock-photos.js의 순수 함수가 새 상태를 만든다).
+// 검색 요청은 [검색]과 [더 보기]를 눌렀을 때만 보낸다. 서버가 IP마다 1분 30회로 묶고, 보낸 검색은 Pixabay 한도를 쓴다.
+
+// 보낸 검색의 번호. 응답이 왔을 때 이 번호가 달라져 있으면 그 사이 다른 검색을 보낸 것이라 버린다.
+let stockRequest = 0;
+// 가져오는 중인 사진: Pixabay 사진 ID → 끝난 이미지를 주는 약속. 같은 사진의 [넣기]를 다시 눌러도 요청은 하나다.
+const stockImports = new Map();
+
+function stockInput() {
+	return document.querySelector('.stock-panel input');
+}
+
+// 검색 결과를 지금 상태로 다시 그린다. 검색어 입력 줄은 건드리지 않는다.
+function renderStock() {
+	const host = document.querySelector('.stock-panel');
+	if (!host || !state.panel) {
+		return;
+	}
+	host.hidden = !state.stock.open;
+	const results = host.querySelector('.stock-panel__results');
+	const key = results.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+	mount(results, stockResultsView(state.stock, stockActions));
+	if (key) {
+		results.querySelector(`[data-key="${key}"]`)?.focus();
+	}
+}
+
+function searchStock() {
+	const input = stockInput();
+	const query = normalizeQuery(input.value);
+	if (query === '') {
+		input.focus();
+		return;
+	}
+	// 손가락으로 쓰는 화면에서는 자판을 내려 결과가 보이게 한다.
+	if (matchMedia('(pointer: coarse)').matches) {
+		input.blur();
+	}
+	// 같은 검색어를 또 누르면 받은 결과를 그대로 둔다. 안 됐던 검색은 다시 보낸다.
+	const { stock } = state;
+	if (sameQuery(query, stock.query) && (stock.loading || (stock.page > 0 && stock.problem === null))) {
+		return;
+	}
+	loadStockPage(query, 1);
+}
+
+async function loadStockPage(query, page) {
+	const request = ++stockRequest;
+	state.stock = page === 1 ? searchStarted(state.stock, query) : moreStarted(state.stock);
+	renderStock();
+	let settle;
+	try {
+		const { data } = await api.searchStockPhotos(query, page);
+		settle = (stock) => searchFinished(stock, page, data);
+	}
+	catch (error) {
+		if (error instanceof ApiError && error.status === 401) {
+			state.status = 'invalid-token';
+			render();
+		}
+		settle = (stock) => searchFailed(stock, error);
+	}
+	if (request !== stockRequest) {
+		return;
+	}
+	state.stock = settle(state.stock);
+	renderStock();
+}
+
+const stockActions = {
+	more: () => {
+		const { stock } = state;
+		if (!stock.loading && !stock.end) {
+			loadStockPage(stock.query, stock.page + 1);
+		}
+	},
+	preview: (photo) => previewStockPhoto(photo),
+};
+
+/**
+ * 사진 하나를 덱으로 가져오고 처리가 끝날 때까지 기다린다.
+ * 이번에 이미 가져온 사진이면 서버에 다시 보내지 않고 그 이미지를 쓴다. 가져오는 중이면 그 요청의 결과를 함께 기다린다.
+ *
+ * @returns 끝난 이미지(READY나 FAILED). 결과를 알 수 없으면 null(watchImage와 같다)
+ * @throws ApiError 가져오기 요청이 거절된 경우(404, 429, 503, 400). 덱 이미지는 생기지 않았다
+ */
+function importStockPhoto(photoId) {
+	if (!stockImports.has(photoId)) {
+		stockImports.set(photoId, fetchStockPhoto(photoId).finally(() => stockImports.delete(photoId)));
+	}
+	return stockImports.get(photoId);
+}
+
+async function fetchStockPhoto(photoId) {
+	const { imported } = state.stock;
+	let image = state.images.find((candidate) => candidate.id === imported.get(photoId));
+	if (!image || image.status === 'FAILED') {
+		({ data: image } = await api.importStockPhoto(photoId));
+		imported.set(photoId, image.id);
+		state.images = upsertImage(state.images, image.id, image);
+		renderPanel();
+	}
+	if (image.status === 'READY') {
+		return image;
+	}
+	const finished = await watchImage(image.id);
+	if (finished?.status === 'READY') {
+		// 이 덱에 같은 사진이 먼저 있었으면 응답의 id가 그 이미지의 것이다.
+		imported.set(photoId, finished.id);
+	}
+	else {
+		imported.delete(photoId);
+	}
+	return finished;
+}
+
+/**
+ * 검색 결과의 사진을 크게 보는 창. [넣기]를 누르면 가져오고, 처리가 끝나면 지금 칸에 넣고 패널까지 닫는다.
+ * - 처리 중인 사진을 칸에 먼저 넣지 않는다. 끝난 것(READY)만 넣으므로 실패한 사진이 슬라이드에 남지 않는다
+ * - 기다리는 동안 버튼은 꺼져 있다. 창을 닫으면 넣지 않는다(가져온 사진은 "이 덱에서 쓴 이미지"에 남는다)
+ */
+async function previewStockPhoto(photo) {
+	const flow = { step: 'idle', message: null };
+	let closed = false;
+	const dialogClosed = openDialog({
+		title: '미리보기',
+		sheet: true,
+		body: [h('div', { 'data-stock-preview': true })],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	const host = document.querySelector('dialog [data-stock-preview]');
+	dialogClosed.then(() => {
+		closed = true;
+	});
+
+	const draw = () => {
+		if (closed) {
+			return;
+		}
+		const hadFocus = host.contains(document.activeElement);
+		mount(host, stockPreviewView(photo, { ...flow, canInsert: hasImageTarget() }, { insert }));
+		if (hadFocus) {
+			host.querySelector('[data-key]:not(:disabled)')?.focus();
+		}
+	};
+
+	const fail = (message) => {
+		flow.step = 'failed';
+		flow.message = message;
+		draw();
+	};
+
+	async function insert() {
+		if (flow.step === 'working' || !hasImageTarget()) {
+			return;
+		}
+		flow.step = 'working';
+		draw();
+		let image;
+		try {
+			image = await importStockPhoto(photo.id);
+		}
+		catch (error) {
+			if (error instanceof ApiError && error.status === 401) {
+				state.status = 'invalid-token';
+				render();
+			}
+			fail(importErrorMessage(error));
+			return;
+		}
+		if (image === null) {
+			fail('처리 결과를 아직 받지 못했어요. 끝나면 "이 덱에서 쓴 이미지"에 나타나요.');
+		}
+		else if (image.status !== 'READY') {
+			fail(importFailureMessage(image.failureReason));
+		}
+		else if (!closed && hasImageTarget()) {
+			host.closest('dialog').close('inserted');
+			panelDialog().close('picked');
+			placeImage(image.id);
+		}
+	}
+
+	draw();
+	// 창이 열리면 주된 행동([넣기])에 포커스를 둔다. 넣을 칸이 없어 꺼져 있으면 [닫기]에 남는다.
+	host.querySelector('[data-key="insert"]:not(:disabled)')?.focus();
+	await dialogClosed;
+}
 
 // ── 전체보기: 탭 = 이동, 길게 누르기 = 옮기기·삭제 ──
 

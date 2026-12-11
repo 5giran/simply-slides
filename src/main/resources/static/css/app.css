@@ -501,6 +501,11 @@ p {
 	list-style: none;
 }
 
+/* 칸의 폭은 내용과 무관하게 셋으로 똑같이 나눈다. 이 줄이 없으면 줄바꿈 없는 긴 글자(검색 결과의 작가 이름)가 칸을 넓힌다. */
+.image-grid > li {
+	min-width: 0;
+}
+
 /* 칸은 정사각형으로 고정한다. 사진이 늦게 와도 격자가 밀리지 않는다. */
 .image-tile {
 	position: relative;
@@ -551,6 +556,100 @@ button.image-tile {
 /* 다 받은 뒤에는 색을 걷는다(투명한 곳이 있는 이미지 뒤로 비치지 않게). */
 .image-tile__img.is-loaded {
 	background-color: transparent;
+}
+
+/* ── 무료 소재(Pixabay) 검색: 이미지 패널의 [무료 소재]를 켜면 "이 덱에서 쓴 이미지" 자리에 온다 ── */
+.stock-panel,
+.stock-results,
+.stock-preview {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+
+.stock-panel[hidden] {
+	display: none;
+}
+
+.stock-search {
+	display: flex;
+	gap: var(--space-1);
+}
+
+/* 검색 칸도 다른 입력 칸과 같은 모양으로 그린다(브라우저가 검색 칸에 입히는 둥근 모양을 걷는다). */
+.stock-search .input {
+	flex: 1;
+	min-width: 0;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+/* 글 속의 바깥 링크("Pixabay 제공", 작가 이름). 강조색을 쓰지 않고 밑줄로만 구분한다. 손가락이 닿게 위아래를 넓힌다. */
+.text-link {
+	display: inline-block;
+	padding: var(--space-1) 0;
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+/* 검색 결과 한 장: 정사각형 사진 + 작가 이름. 칸의 크기가 사진과 무관해서 사진이 늦게 와도 격자가 밀리지 않는다. */
+.stock-tile {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--text-dim);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.stock-tile__photo {
+	position: relative;
+	display: block;
+	width: 100%;
+	aspect-ratio: 1;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--bg);
+}
+
+.stock-tile__img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.stock-tile__author {
+	overflow: hidden;
+	line-height: 24px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 받는 동안의 [더 보기]: 누를 수 없어 보이지만 포커스는 그대로 둔다(disabled로 끄면 포커스가 사라진다). */
+.button[aria-disabled="true"] {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+/* 크게 보기: 사진 전체가 보이게 하고, 세로로 긴 사진도 [넣기] 버튼을 화면 밖으로 밀지 않게 높이를 묶는다.
+   가로세로를 속성으로 받아서 파일이 오기 전에도 자리가 잡혀 있다. */
+.stock-preview__img {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: 48dvh;
+	border-radius: var(--radius);
+	background: var(--bg);
+	object-fit: contain;
 }
 
 /* ── 전체보기: 2열 격자 ── */
