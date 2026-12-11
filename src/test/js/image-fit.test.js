@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-	ANCHORS, SLOT_RATIOS, anchorCrop, anchorOf, cropAxis, imageBox, imageMap, imageRatio, imageSources, safeColor, safeImageUrl,
+	ANCHORS, SLOT_RATIOS, anchorCrop, anchorOf, cropAxis, imageBox, imageMap, imageRatio, imageSources, pixabayLink, safeColor, safeImageUrl,
 } from '../../main/resources/static/js/image-fit.js';
 import { deepFreeze } from './support.js';
 
@@ -68,6 +68,21 @@ test('http(s) 절대 주소가 아니거나 공백·쉼표가 든 주소는 버�
 	const image = ready([480], { variants: [{ width: 480, url: `${BASE}/480.webp` }, { width: 1080, url: 'javascript:alert(1)' }, { width: '1920', url: `${BASE}/1920.webp` }] });
 	assert.equal(imageSources(image, 'cover').srcset, `${BASE}/480.webp 480w`);
 	assert.equal(imageSources(ready([480], { variants: [{ width: 480, url: 'javascript:alert(1)' }] }), 'cover'), null);
+});
+
+test('Pixabay 링크는 https://pixabay.com/ 으로 시작할 때만 쓴다', () => {
+	assert.equal(pixabayLink('https://pixabay.com/users/817/'), 'https://pixabay.com/users/817/');
+	assert.equal(pixabayLink('https://pixabay.com/'), 'https://pixabay.com/');
+	const bad = [
+		'http://pixabay.com/users/817/', // https가 아니다
+		'https://pixabay.com', // 끝의 /가 없으면 뒤에 무엇이든 붙을 수 있다
+		'https://pixabay.com.evil.example/', 'https://evilpixabay.com/', 'https://cdn.pixabay.com/photo/a.jpg',
+		'https://evil.example/https://pixabay.com/', ' https://pixabay.com/', 'HTTPS://PIXABAY.COM/', '//pixabay.com/', '/users/817/',
+		'javascript:alert(1)', 'data:text/html,x', '', null, undefined, 817, {},
+	];
+	for (const address of bad) {
+		assert.equal(pixabayLink(address), null, String(address));
+	}
 });
 
 test('가로세로가 정수가 아니면 width·height를 넣지 않는다', () => {

@@ -1,10 +1,12 @@
 // 슬라이드 그리기 모듈: 슬라이드 데이터 → 화면(트리).
 // 편집, 전체보기, 재생, 공유 보기가 모두 이 함수 하나로 슬라이드를 그린다(PDF 인쇄 화면도 이 함수를 쓴다).
+// 가져온 사진의 출처 표기도 여기서 그린다. 그래서 어느 화면에서든 같은 자리에 같은 글자가 나온다.
 // 순수 함수다. DOM, 네트워크, 시계를 건드리지 않고 입력도 바꾸지 않는다. 그래서 Node에서 DOM 없이 테스트한다.
 // 크기는 CSS(slide.css)가 슬라이드 폭에 비례해 정한다. 여기서는 구조와 class만 정한다.
 
 import { h } from './dom.js';
-import { SLOT_RATIOS, imageBox, imageRatio, imageSources, safeColor } from './image-fit.js';
+import { SLOT_RATIOS, imageBox, imageRatio, imageSources, pixabayLink, safeColor } from './image-fit.js';
+import { usedImageIds } from './slide-content.js';
 
 // 강조 글자의 크기 단계를 나누는 글자 수. 글자 수 상한이 없어서, 길면 한 단계씩 작게 그린다.
 // 화면에서 재지 않고 글자 수로만 정한다. 같은 내용은 어느 화면에서든(PDF도) 같은 크기가 된다.
@@ -44,12 +46,14 @@ const IMAGE_SLOT_CLASSES = {
  * @param options.images 이 덱의 이미지(ID → API 응답의 이미지 하나, image-fit.js imageMap). 없으면 이미지 칸은 빈 칸이다
  * @param options.slideVw 슬라이드가 화면 폭의 몇 %로 그려지는가. 브라우저가 받을 이미지 크기를 고르는 기준이 된다
  * @param options.lazy true면 이미지를 화면에 가까워질 때 받는다(썸네일, 스크롤 보기의 먼 장)
+ * @param options.links true면 출처 표기의 작가 이름과 Pixabay가 누를 수 있는 링크다(공유 보기, PDF).
+ *   편집 화면은 슬라이드를 누르면 편집이 열리고 재생은 화면을 눌러 넘기므로 글자만 그린다
  */
-export function slideTree(slide, { editable = false, images = null, slideVw = 100, lazy = false } = {}) {
+export function slideTree(slide, { editable = false, images = null, slideVw = 100, lazy = false, links = false } = {}) {
 	const content = slide.content ?? {};
 	const draw = LAYOUTS[slide.layout];
 	const body = draw ? draw(content, { editable, images, slideVw, lazy }) : h('div', { class: 'slide__body' });
-	return h('div', { class: 'slide', 'data-layout': slide.layout }, [body]);
+	return h('div', { class: 'slide', 'data-layout': slide.layout }, [body, draw && imageCredit(content, images, links)]);
 }
 
 /**
@@ -239,6 +243,34 @@ function imageElement(kind, slot, image, sources, lazy) {
 		onload: markLoaded,
 		cssVars,
 	});
+}
+
+/**
+ * 출처 표기: 이 장이 그리는 사진 가운데 Pixabay에서 가져온 것마다 "Image by {작가} from Pixabay" 한 토막(docs/spec.md "출처 표기").
+ * - 자리는 레이아웃과 상관없이 슬라이드의 왼쪽 아래 구석이다(slide.css). 편집·썸네일·재생·공유·PDF가 이 함수 하나로 그리므로 어디서나 같은 자리다.
+ * - 올린 사진(출처가 Pixabay가 아님)과 아직 그릴 수 없는 사진(처리 중, 실패)에는 그리지 않는다.
+ * - 작가 이름은 Pixabay가 준 글자다. 문자열 자식으로만 넣는다(toDom이 텍스트 노드로 만든다).
+ * - links가 true일 때만 작가 이름 → 작가 페이지, Pixabay → 사진 페이지 링크다. 주소가 검사를 통과하지 못하면 글자만 남는다.
+ *   새 창으로 열고, 열린 쪽이 이 창을 건드리거나 어디서 왔는지 알지 못하게 한다(noopener noreferrer).
+ */
+function imageCredit(content, images, links) {
+	const photos = [...new Set(usedImageIds(content))]
+		.map((imageId) => images?.get(imageId))
+		.filter((image) => image?.source === 'PIXABAY' && image.status === 'READY');
+	if (photos.length === 0) {
+		return null;
+	}
+	const link = (text, address) => (links && pixabayLink(address) !== null
+		? h('a', { class: 'slide__credit-link', href: address, target: '_blank', rel: 'noopener noreferrer' }, [text])
+		: text);
+	// 약관이 정한 영어 표기 그대로 적는다. 읽기 프로그램이 영어로 읽게 한다.
+	return h('div', { class: 'slide__credit', lang: 'en' }, photos.map((image) => {
+		const author = typeof image.authorName === 'string' ? image.authorName.trim() : '';
+		return h('span', { class: 'slide__credit-item' }, [
+			...(author === '' ? ['Image from '] : ['Image by ', link(author, image.authorUrl), ' from ']),
+			link('Pixabay', image.sourceUrl),
+		]);
+	}));
 }
 
 /** <img>의 onload에 건다. 파일이 다 오면 깔아 둔 대표 색을 걷는다. 투명한 곳이 있는 PNG 뒤로 색이 비치지 않게 한다. */

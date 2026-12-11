@@ -122,6 +122,133 @@ function readyImage(id, extra = {}) {
 const IMAGES = deepFreeze(new Map([[1, readyImage(1)], [2, readyImage(2)], [3, readyImage(3)]]));
 const imgs = (tree) => elements(tree).filter((node) => node.tag === 'img');
 
+// ── 출처 표기 ──
+
+// Pixabay에서 가져온 이미지(GET /api/deck의 images에 오는 모양).
+function pixabayImage(id, extra = {}) {
+	return readyImage(id, {
+		source: 'PIXABAY',
+		authorName: 'blizniak',
+		authorUrl: 'https://pixabay.com/users/817/',
+		sourceUrl: `https://pixabay.com/photos/flower-${id}/`,
+		...extra,
+	});
+}
+
+const withImages = (...list) => deepFreeze(new Map(list.map((image) => [image.id, image])));
+const credits = (tree) => byClass(tree, 'slide__credit');
+const anchors = (tree) => elements(tree).filter((node) => node.tag === 'a');
+
+test('Pixabay에서 가져온 사진이 든 장에는 "Image by {작가} from Pixabay"를 그린다', () => {
+	const images = withImages(pixabayImage(1), pixabayImage(2), pixabayImage(3));
+	for (const layout of ['FRONT_COVER', 'BACK_COVER', 'TEAM', 'FULL_PHOTO', 'PHOTO_TEXT']) {
+		const found = credits(slideTree(slide(layout), { images }));
+
+		assert.equal(found.length, 1, layout);
+		assert.equal(texts(found[0]).join(''), 'Image by blizniak from Pixabay', layout);
+	}
+});
+
+test('출처 표기는 레이아웃과 상관없이 슬라이드 틀 바로 아래, 내용 다음에 놓인다(어느 장이든 같은 자리)', () => {
+	const images = withImages(pixabayImage(1), pixabayImage(2), pixabayImage(3));
+	for (const layout of ['FRONT_COVER', 'TEAM', 'FULL_PHOTO', 'PHOTO_TEXT']) {
+		const tree = slideTree(slide(layout), { images });
+
+		assert.deepEqual(tree.children.map((child) => child.attrs.class.split(' ')[0]), ['slide__body', 'slide__credit'], layout);
+	}
+});
+
+test('올린 사진에는 출처 표기가 없다', () => {
+	const images = withImages(readyImage(3), readyImage(1, { source: 'UPLOAD' }));
+
+	assert.equal(credits(slideTree(slide('FULL_PHOTO'), { images })).length, 0);
+	assert.equal(credits(slideTree(slide('FRONT_COVER'), { images })).length, 0);
+	assert.equal(slideTree(slide('FULL_PHOTO'), { images }).children.length, 1);
+});
+
+test('사진이 없는 장, 아직 그릴 수 없는 사진(처리 중·실패), 이미지 목록이 없을 때는 출처 표기가 없다', () => {
+	const pending = withImages({ id: 3, status: 'PROCESSING', source: 'PIXABAY', authorName: 'blizniak' }, { id: 1, status: 'FAILED', source: 'PIXABAY', authorName: 'blizniak' });
+
+	assert.equal(credits(slideTree(slide('STATEMENT'), { images: withImages(pixabayImage(3)) })).length, 0);
+	assert.equal(credits(slideTree(slide('FULL_PHOTO'), { images: pending })).length, 0);
+	assert.equal(credits(slideTree(slide('FRONT_COVER'), { images: pending })).length, 0);
+	assert.equal(credits(slideTree(slide('FULL_PHOTO'))).length, 0);
+});
+
+test('편집·재생 화면의 출처 표기는 글자뿐이다(링크가 없다)', () => {
+	const images = withImages(pixabayImage(3));
+	for (const options of [{ images }, { images, editable: true }, { images, slideVw: 50, lazy: true }]) {
+		const tree = slideTree(slide('FULL_PHOTO'), options);
+
+		assert.equal(anchors(tree).length, 0);
+		assert.equal(texts(credits(tree)[0]).join(''), 'Image by blizniak from Pixabay');
+	}
+});
+
+test('공유 보기와 PDF의 출처 표기는 작가 이름이 작가 페이지로, Pixabay가 사진 페이지로 가는 링크다', () => {
+	const tree = slideTree(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3)), links: true });
+
+	assert.deepEqual(anchors(tree).map((node) => [texts(node).join(''), node.attrs.href]), [
+		['blizniak', 'https://pixabay.com/users/817/'],
+		['Pixabay', 'https://pixabay.com/photos/flower-3/'],
+	]);
+	// 새 창으로 열고, 열린 쪽이 이 창을 건드리거나 어디서 왔는지 알지 못하게 한다.
+	anchors(tree).forEach((node) => assert.deepEqual([node.attrs.target, node.attrs.rel], ['_blank', 'noopener noreferrer']));
+	assert.equal(texts(credits(tree)[0]).join(''), 'Image by blizniak from Pixabay');
+});
+
+test('링크 주소가 https://pixabay.com/ 으로 시작하지 않으면 링크 없이 글자만 그린다', () => {
+	const bad = ['https://evil.example/users/1/', 'http://pixabay.com/users/1/', 'https://pixabay.com.evil.example/', 'javascript:alert(1)', '', null, undefined];
+	for (const address of bad) {
+		const tree = slideTree(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3, { authorUrl: address, sourceUrl: address })), links: true });
+
+		assert.equal(anchors(tree).length, 0, String(address));
+		assert.equal(texts(credits(tree)[0]).join(''), 'Image by blizniak from Pixabay', String(address));
+	}
+});
+
+test('링크 하나만 쓸 수 없으면 그쪽만 글자로 남는다', () => {
+	const tree = slideTree(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3, { authorUrl: undefined })), links: true });
+
+	assert.deepEqual(anchors(tree).map((node) => texts(node).join('')), ['Pixabay']);
+});
+
+test('작가 이름은 글자 그대로 들어간다(HTML로 해석하지 않는다)', () => {
+	const hostile = '<img src=x onerror=alert(1)>';
+	const tree = slideTree(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3, { authorName: hostile })), links: true });
+
+	assert.ok(texts(credits(tree)[0]).includes(hostile));
+	assert.equal(imgs(credits(tree)[0]).length, 0);
+	assert.equal(imgs(tree).length, 1, '슬라이드의 사진 하나뿐이다');
+});
+
+test('작가 이름이 비어 있으면 "Image from Pixabay"라고 적는다', () => {
+	for (const authorName of ['', '   ', undefined, null]) {
+		const tree = slideTree(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3, { authorName })), links: true });
+
+		assert.equal(texts(credits(tree)[0]).join(''), 'Image from Pixabay', String(authorName));
+	}
+});
+
+test('구성원 사진이 여러 장이면 사진마다 한 토막씩 적고, 같은 사진은 한 번만 적는다', () => {
+	const team = slide('TEAM', { members: [{ name: '가', image: { imageId: 1 } }, { name: '나', image: { imageId: 2 } }, { name: '다', image: { imageId: 1 } }, { name: '라', image: { imageId: 3 } }] });
+	const images = withImages(pixabayImage(1), pixabayImage(2, { authorName: 'Pexels' }), readyImage(3));
+
+	const items = byClass(slideTree(team, { images }), 'slide__credit-item');
+
+	assert.deepEqual(items.map((item) => texts(item).join('')), ['Image by blizniak from Pixabay', 'Image by Pexels from Pixabay']);
+});
+
+test('출처 표기를 그린 트리도 toDom을 그대로 통과한다', () => {
+	const tree = slideTree(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3)), links: true });
+
+	assert.doesNotThrow(() => toDom(tree, fakeDocument()));
+});
+
+test('다음 장 미리 받기는 출처 표기와 상관없이 그 장의 사진만 꺼낸다', () => {
+	assert.equal(slideImages(slide('FULL_PHOTO'), { images: withImages(pixabayImage(3)) }).length, 1);
+});
+
 test('표지 배경, 구성원 사진, 사진 꽉, 사진+글 네 곳 모두 이미지를 <img>로 그린다', () => {
 	const expected = { FRONT_COVER: 'cover__image', BACK_COVER: 'cover__image', TEAM: 'member__photo', FULL_PHOTO: 'full-photo__image', PHOTO_TEXT: 'photo-text__image' };
 	for (const [layout, slotClass] of Object.entries(expected)) {

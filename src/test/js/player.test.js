@@ -158,3 +158,35 @@ test('스크롤 보기는 가까운 장의 이미지만 바로 받고, 먼 장�
 	// 모든 이미지에 자리를 잡는 가로세로와 대표 색이 있다
 	assert.ok(all.every((img) => img.attrs.width === 1600 && img.attrs.height === 900 && img.attrs.cssVars['--image-color'] === '#3a5f7d'));
 });
+
+// ── 출처 표기 ──
+
+function pixabayDeck() {
+	const { slides, images } = photoDeck(2);
+	const credited = new Map([...images].map(([id, image]) => [id, {
+		...image, source: 'PIXABAY', authorName: 'blizniak', authorUrl: 'https://pixabay.com/users/817/', sourceUrl: 'https://pixabay.com/photos/flower-1/',
+	}]));
+	return deepFreeze({ slides, images: credited });
+}
+
+const anchors = (tree) => elements(tree).filter((node) => node.tag === 'a');
+
+test('편집 화면의 재생은 출처 표기를 글자로만 그린다(화면을 누르면 장이 넘어간다)', () => {
+	const { slides, images } = pixabayDeck();
+	for (const mode of ['single', 'scroll']) {
+		const tree = playerView({ slides, images, index: 1, mode }, actions);
+
+		assert.equal(anchors(tree).length, 0, mode);
+		assert.ok(byClass(tree, 'slide__credit').length >= 1, mode);
+	}
+});
+
+test('공유 보기는 출처 표기를 링크로 그린다(한 장씩, 스크롤 모두)', () => {
+	const { slides, images } = pixabayDeck();
+
+	const single = playerView({ slides, images, index: 1, mode: 'single', links: true }, actions);
+	const scroll = playerView({ slides, images, index: 1, mode: 'scroll', links: true }, actions);
+
+	assert.deepEqual(anchors(single).map((node) => node.attrs.href), ['https://pixabay.com/users/817/', 'https://pixabay.com/photos/flower-1/']);
+	assert.equal(anchors(scroll).length, 4);
+});

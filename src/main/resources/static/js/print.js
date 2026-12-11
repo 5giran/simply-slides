@@ -11,11 +11,11 @@ import { h, mount } from './dom.js';
 import { imageMap } from './image-fit.js';
 import { slideTree } from './slide-render.js';
 
-/** 인쇄 화면(트리): 슬라이드 한 장이 한 쪽. 이미지는 미리 다 받는다(지연 로딩 없음). */
+/** 인쇄 화면(트리): 슬라이드 한 장이 한 쪽. 이미지는 미리 다 받는다(지연 로딩 없음). 출처 표기는 PDF에서도 눌리는 링크로 그린다. */
 export function printView(deck) {
 	const images = imageMap(deck.images);
 	return h('ol', { class: 'print' }, deck.slides.map((slide) => (
-		h('li', { class: 'print__page' }, [slideTree(slide, { images })])
+		h('li', { class: 'print__page' }, [slideTree(slide, { images, links: true })])
 	)));
 }
 
