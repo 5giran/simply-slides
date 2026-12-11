@@ -26,7 +26,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 class RateLimiterTests {
 
 	@Test
-	void 배포되는_기본값은_1분에_덱_생성_10_업로드_URL_60_PDF_5다() throws Exception {
+	void 배포되는_기본값은_1분에_덱_생성_10_업로드_URL_60_소재_검색_30_소재_가져오기_30_PDF_5다() throws Exception {
 		// 테스트 설정(config/application.properties)이 덮어쓰기 전의, 운영에 나가는 파일을 읽는다.
 		StandardEnvironment environment = new StandardEnvironment();
 		environment.getPropertySources().addLast(new ResourcePropertySource(new ClassPathResource("application.properties")));
@@ -35,7 +35,8 @@ class RateLimiterTests {
 
 		assertThat(properties.window()).isEqualTo(Duration.ofMinutes(1));
 		assertThat(properties.limits()).isEqualTo(
-				Map.of(RateLimitTarget.DECK_CREATE, 10, RateLimitTarget.UPLOAD_URL, 60, RateLimitTarget.PDF, 5));
+				Map.of(RateLimitTarget.DECK_CREATE, 10, RateLimitTarget.UPLOAD_URL, 60, RateLimitTarget.STOCK_SEARCH, 30,
+						RateLimitTarget.STOCK_IMPORT, 30, RateLimitTarget.PDF, 5));
 	}
 
 	@Test
@@ -51,7 +52,8 @@ class RateLimiterTests {
 		when(redis.execute(any(RedisScript.class), anyList(), any(Object[].class)))
 			.thenThrow(new RedisConnectionFailureException("Unable to connect to Redis"));
 		RateLimitProperties properties = new RateLimitProperties(Duration.ofMinutes(1),
-				Map.of(RateLimitTarget.DECK_CREATE, 1, RateLimitTarget.UPLOAD_URL, 1, RateLimitTarget.PDF, 1));
+				Map.of(RateLimitTarget.DECK_CREATE, 1, RateLimitTarget.UPLOAD_URL, 1, RateLimitTarget.STOCK_SEARCH, 1,
+						RateLimitTarget.STOCK_IMPORT, 1, RateLimitTarget.PDF, 1));
 		RateLimiter limiter = new RateLimiter(redis, properties, Clock.systemUTC());
 
 		// 한도가 1인데 세 번 모두 통과한다.

@@ -28,7 +28,8 @@ import jakarta.validation.constraints.Positive;
 
 /**
  * 이미지 API. 업로드는 2단계다: 주소 발급 → (브라우저가 저장소에 바로 PUT) → 완료 알림.
- * 처리는 비동기라서, 화면은 완료 알림 뒤에 이미지 하나의 상태를 주기적으로 조회한다.
+ * Pixabay 사진은 한 번에 가져온다: 사진 ID를 보내면 서버가 내려받는다.
+ * 처리는 비동기라서, 화면은 완료 알림이나 가져오기 요청 뒤에 이미지 하나의 상태를 주기적으로 조회한다.
  * 이미지 요청 가운데 삭제만 덱 버전을 올린다(If-Match). 올리기와 처리는 덱 버전과 무관하다.
  */
 @RestController
@@ -36,6 +37,10 @@ class ImageController {
 
 	record UploadRequest(@NotBlank(message = "REQUIRED") String contentType,
 			@NotNull(message = "REQUIRED") @Positive(message = "INVALID") Long size) {
+	}
+
+	// 사진 ID만 받는다. 주소와 작가 정보는 서버가 Pixabay에서 받는다(요청에 다른 칸을 넣어도 읽지 않는다).
+	record PixabayImportRequest(@NotNull(message = "REQUIRED") @Positive(message = "INVALID") Long photoId) {
 	}
 
 	private final ImageService imageService;
@@ -55,6 +60,14 @@ class ImageController {
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	ImageView complete(@AuthenticationPrincipal Deck deck, @PathVariable long imageId) {
 		return imageService.complete(deck.getId(), imageId);
+	}
+
+	// 무료 소재 검색(GET /api/stock-photos)에서 고른 사진을 덱에 넣는다. 응답은 완료 알림과 같은 모양이다(상태 PROCESSING).
+	@RateLimited(RateLimitTarget.STOCK_IMPORT)
+	@PostMapping("/api/deck/images/pixabay")
+	@ResponseStatus(HttpStatus.ACCEPTED)
+	ImageView importFromPixabay(@AuthenticationPrincipal Deck deck, @Valid @RequestBody PixabayImportRequest request) {
+		return imageService.importFromPixabay(deck.getId(), request.photoId());
 	}
 
 	@GetMapping("/api/deck/images")

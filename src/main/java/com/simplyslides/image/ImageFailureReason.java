@@ -7,7 +7,7 @@ package com.simplyslides.image;
 public enum ImageFailureReason {
 
 	PIXEL_LIMIT_EXCEEDED, UNSUPPORTED_FORMAT, DECODE_FAILED,
-	// 아래 둘은 서버가 파일을 내려받는 가져오기(Pexels, URL)에서 쓴다.
+	// 아래 둘은 서버가 파일을 내려받는 가져오기(Pixabay, URL)에서 쓴다.
 	DOWNLOAD_FAILED, BLOCKED_ADDRESS,
 	PROCESSING_TIMEOUT
 

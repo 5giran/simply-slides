@@ -35,6 +35,8 @@ services:
       IMAGE_PUBLIC_BASE_URL: ${IMAGE_PUBLIC_BASE_URL:?}
       # PDF 인쇄 화면이 이미지를 받는 주소. 로컬에서만 따로 준다(브라우저는 localhost:9000, Gotenberg는 minio:9000). 없으면 위와 같다.
       PDF_IMAGE_BASE_URL: ${PDF_IMAGE_BASE_URL:-${IMAGE_PUBLIC_BASE_URL}}
+      # 무료 소재(Pixabay) API 키. 없어도 앱은 뜨고, 소재 검색만 "지금 할 수 없음"으로 답한다.
+      PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
       # JVM 힙 상한. 컨테이너 상한(APP_MEMORY_LIMIT)보다 작아야 한다(힙 밖 메모리와 cwebp 프로세스 몫).
       JAVA_TOOL_OPTIONS: -Xmx${APP_HEAP_MAX:?}
     mem_limit: ${APP_MEMORY_LIMIT:?}

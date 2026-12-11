@@ -9,13 +9,15 @@ import org.junit.jupiter.api.Test;
 
 class ContentSecurityPolicyTests {
 
+	static final List<String> PIXABAY = List.of("https://cdn.pixabay.com", "https://pixabay.com");
+
 	@Test
-	void 우리_서버_밖에서는_이미지_주소와_업로드_주소만_연다() {
-		String policy = ContentSecurityPolicy.build(List.of("https://img.example.com/images"),
+	void 우리_서버_밖에서는_이미지_주소와_소재_미리보기_주소와_업로드_주소만_연다() {
+		String policy = ContentSecurityPolicy.build(List.of("https://img.example.com/images"), PIXABAY,
 				URI.create("https://account.r2.example.com"));
 
 		assertThat(policy.split("; ")).containsExactly("default-src 'self'", "script-src 'self'", "style-src 'self'",
-				"img-src 'self' blob: https://img.example.com", "font-src 'self'",
+				"img-src 'self' blob: https://img.example.com https://cdn.pixabay.com https://pixabay.com", "font-src 'self'",
 				"connect-src 'self' https://account.r2.example.com", "object-src 'none'", "base-uri 'none'",
 				"frame-ancestors 'none'", "form-action 'self'");
 	}
@@ -25,15 +27,24 @@ class ContentSecurityPolicyTests {
 		// 로컬 compose: 브라우저는 localhost:9000, PDF를 만드는 크롬은 minio:9000으로 이미지를 받는다.
 		String policy = ContentSecurityPolicy.build(
 				List.of("http://localhost:9000/images", "http://minio:9000/images", "http://localhost:9000/other"),
-				URI.create("http://localhost:9000"));
+				List.of(), URI.create("http://localhost:9000"));
 
 		assertThat(policy).contains("img-src 'self' blob: http://localhost:9000 http://minio:9000;")
 			.contains("connect-src 'self' http://localhost:9000;");
 	}
 
 	@Test
+	void 소재_미리보기는_이미지로만_열고_fetch로는_열지_않는다() {
+		String policy = ContentSecurityPolicy.build(List.of("https://img.example.com/images"), PIXABAY,
+				URI.create("https://account.r2.example.com"));
+
+		assertThat(policy).contains("connect-src 'self' https://account.r2.example.com;");
+		assertThat(policy.replaceAll("img-src [^;]*;", "")).doesNotContain("pixabay");
+	}
+
+	@Test
 	void 인라인_스크립트와_eval과_모든_출처를_여는_값은_없다() {
-		String policy = ContentSecurityPolicy.build(List.of("https://img.example.com/images"),
+		String policy = ContentSecurityPolicy.build(List.of("https://img.example.com/images"), PIXABAY,
 				URI.create("https://account.r2.example.com"));
 
 		assertThat(policy).doesNotContain("unsafe-inline").doesNotContain("unsafe-eval").doesNotContain("*").doesNotContain("data:");

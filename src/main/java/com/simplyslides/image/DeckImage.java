@@ -4,6 +4,7 @@ import java.time.Instant;
 
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.jspecify.annotations.Nullable;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -41,7 +42,7 @@ public class DeckImage {
 
 	private String failureReason;
 
-	// 출처 표기 (Pexels 작가와 링크)
+	// 출처 표기 (Pixabay 작가와 링크, 사진 페이지 링크)
 	private String authorName;
 
 	private String authorUrl;
@@ -67,6 +68,19 @@ public class DeckImage {
 	/** 업로드 URL을 발급할 때 만드는 행. 파일은 아직 저장소에 없다. */
 	public static DeckImage uploading(Long deckId, Instant now) {
 		return new DeckImage(deckId, ImageSource.UPLOAD, ImageStatus.UPLOADING, now);
+	}
+
+	/**
+	 * Pixabay에서 가져오는 사진의 행. 올리는 단계가 없어서 처음부터 PROCESSING이다(서버가 내려받는 것도 처리의 일부다).
+	 * 작가 이름과 링크는 서버가 Pixabay에서 받은 값이다. 요청에서 받지 않는다.
+	 */
+	public static DeckImage fromPixabay(Long deckId, String authorName, @Nullable String authorUrl,
+			@Nullable String sourceUrl, Instant now) {
+		DeckImage image = new DeckImage(deckId, ImageSource.PIXABAY, ImageStatus.PROCESSING, now);
+		image.authorName = authorName;
+		image.authorUrl = authorUrl;
+		image.sourceUrl = sourceUrl;
+		return image;
 	}
 
 	public Long getId() {

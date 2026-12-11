@@ -14,7 +14,7 @@ erDiagram
 
 - 덱과 이미지 파일은 N:M이고, `deck_image`가 그 사이를 잇는다.
 - 슬라이드가 어떤 이미지를 쓰는지는 슬라이드 내용(JSON) 안에 `deck_image` ID로 들어간다(아래 "슬라이드 내용" 참고).
-- Redis에 두는 것(테이블 아님): 요청 횟수 제한 카운터, Pexels 검색 캐시, PDF 렌더링용 1회용 토큰.
+- Redis에 두는 것(테이블 아님): 요청 횟수 제한 카운터, 소재 검색 캐시와 사진 조회 캐시(Pixabay), Pixabay 한도 초과 뒤 쉬는 표시, PDF 렌더링용 1회용 토큰.
 
 ## 테이블
 
@@ -50,7 +50,7 @@ erDiagram
   - 왜: 정해진 규칙으로 계산되는 값을 저장하면 저장된 값과 실제 파일이 어긋날 수 있다. 조회할 때 조인도 하나 줄어든다.
 
 ### deck_image — 덱이 쓰는 이미지 (가져오기 한 건)
-- 담는 것: 소속 덱, 이미지 파일(처리 전에는 비어 있음), 출처 종류(업로드 / Pexels / URL), 상태(UPLOADING → PROCESSING → READY / FAILED), 실패 이유, 출처 표기 정보(Pexels 작가와 링크), 상태 변경 시각.
+- 담는 것: 소속 덱, 이미지 파일(처리 전에는 비어 있음), 출처 종류(업로드 / Pixabay / URL), 상태(UPLOADING → PROCESSING → READY / FAILED), 실패 이유, 출처 표기 정보(Pixabay 작가와 링크, 사진 페이지 링크), 상태 변경 시각.
 - 제약
   - `FK(deck_id) → deck`, 덱 삭제 시 함께 삭제.
   - `FK(image_file_id) → image_file`, NULL 허용.

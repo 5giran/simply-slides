@@ -7,6 +7,6 @@ package com.simplyslides.ratelimit;
  */
 public enum RateLimitTarget {
 
-	DECK_CREATE, UPLOAD_URL, PDF
+	DECK_CREATE, UPLOAD_URL, STOCK_SEARCH, STOCK_IMPORT, PDF
 
 }
