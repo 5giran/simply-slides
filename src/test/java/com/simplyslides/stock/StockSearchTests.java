@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -53,6 +55,9 @@ class StockSearchTests {
 	@Autowired
 	FakePixabay pixabay;
 
+	@Autowired
+	StringRedisTemplate redis;
+
 	TestDeck deck;
 
 	@BeforeEach
@@ -82,6 +87,76 @@ class StockSearchTests {
 			.containsEntry("authorUrl", "https://pixabay.com/users/817/")
 			.containsEntry("sourceUrl", "https://pixabay.com/photos/flower-rose-garden-yellow-rose-113735/");
 		assertThat((String) photos.getFirst().get("previewUrl")).startsWith("https://pixabay.com/get/").endsWith("_640.jpg");
+	}
+
+	@Test
+	void 같은_검색어를_두_번_검색하면_Pixabay_호출은_1번이다() throws Exception {
+		String query = newQuery();
+
+		String first = search(query, 1).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		String second = search(query, 1).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+		assertThat(pixabay.searchCalls()).hasSize(1);
+		assertThat(second).isEqualTo(first);
+		// 페이지가 다르면 다른 검색이다.
+		search(query, 2).andExpect(status().isOk());
+		assertThat(pixabay.searchCalls()).hasSize(2);
+	}
+
+	@Test
+	void 검색어_Cat과_cat은_같은_캐시를_쓴다() throws Exception {
+		String id = UUID.randomUUID().toString();
+
+		search(" Cat  " + id + " ", 1).andExpect(status().isOk());
+		search("cat " + id, 1).andExpect(status().isOk()).andExpect(jsonPath("$.photos.length()").value(3));
+		search("CAT \t " + id.toUpperCase(), 1).andExpect(status().isOk());
+
+		assertThat(pixabay.searchCalls()).hasSize(1);
+	}
+
+	@Test
+	void 검색_결과는_24시간_동안_캐시에_있고_API_키와_Pixabay_응답_원문은_담지_않는다() throws Exception {
+		String query = newQuery();
+
+		search(query, 1).andExpect(status().isOk());
+
+		String key = StockCache.searchKey(SearchQuery.of(query, 1));
+		assertThat(redis.getExpire(key, TimeUnit.MINUTES)).isBetween(24 * 60L - 1, 24 * 60L);
+		assertThat(redis.opsForValue().get(key)).contains("\"id\":113735")
+			.doesNotContain(FakePixabay.API_KEY)
+			// 우리가 쓰지 않는 Pixabay의 칸
+			.doesNotContain("tags")
+			.doesNotContain("userImageURL");
+	}
+
+	@Test
+	void 결과가_0장인_검색도_캐시한다() throws Exception {
+		String query = newQuery();
+		pixabay.apiReplies(Reply.json("{\"total\":0,\"totalHits\":0,\"hits\":[]}"));
+
+		search(query, 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+		search(query, 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(true))
+			.andExpect(jsonPath("$.photos").isEmpty());
+
+		assertThat(pixabay.searchCalls()).hasSize(1);
+	}
+
+	@Test
+	void 실패한_검색은_캐시하지_않는다() throws Exception {
+		String query = newQuery();
+		pixabay.apiReplies(Reply.error(500, "Internal Server Error"));
+		search(query, 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+		pixabay.apiReplies(Reply.json(FakePixabay.fixture("search.json")).after(FakePixabayConfiguration.TOO_SLOW));
+		search(query, 1).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+
+		// Pixabay가 살아나면 같은 검색이 바로 결과를 받는다.
+		pixabay.apiReplies(pixabay::real);
+		search(query, 1).andExpect(status().isOk())
+			.andExpect(jsonPath("$.available").value(true))
+			.andExpect(jsonPath("$.photos.length()").value(3));
+
+		assertThat(pixabay.searchCalls()).hasSize(3);
 	}
 
 	@Test
@@ -200,9 +275,14 @@ class StockSearchTests {
 		// 실제 Pixabay가 27쪽에 준 응답(400과 글자 한 줄)
 		pixabay.apiReplies(Reply.error(400, FakePixabay.fixture("page-out-of-range.txt")));
 
-		search(newQuery(), 7).andExpect(status().isOk())
+		String query = newQuery();
+		search(query, 7).andExpect(status().isOk())
 			.andExpect(jsonPath("$.available").value(true))
 			.andExpect(jsonPath("$.photos").isEmpty());
+
+		// 장애가 아니라 "더 없음"이라서 캐시한다. 화면이 끝에서 계속 물어도 Pixabay 한도를 쓰지 않는다.
+		search(query, 7).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(true));
+		assertThat(pixabay.searchCalls()).hasSize(1);
 	}
 
 	@Test
