@@ -38,6 +38,21 @@ jobs:
       # 컴파일 + 테스트. Testcontainers가 러너의 Docker로 MySQL, Redis, MinIO, Gotenberg를 띄운다.
       - run: ./gradlew build
 
+      # 테스트한 jar를 image job에 넘긴다. 이미지는 이 jar로 만들고, Docker 안에서 다시 빌드하지 않는다.
+      # 실행 가능한 jar 하나만 올린다(-plain.jar는 라이브러리가 빠진 jar다). jar는 이미 압축돼 있어 다시 압축하지 않는다.
+      # PR에서도 올린다. 이 단계가 깨지면 머지 전에 드러난다. 하루 뒤 지워진다.
+      - name: 테스트한 jar를 올린다
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-plain.jar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
       - name: 실패하면 테스트 리포트를 올린다
         if: failure()
         uses: actions/upload-artifact@v7
@@ -60,8 +75,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # build job이 테스트한 jar를 받는다. Dockerfile의 build 단계가 jar를 두는 경로(/workspace/build/libs)와 같은 모양으로 놓는다.
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-jar
+          path: ${{ runner.temp }}/image-context/workspace/build/libs
+
       # arm64 실행 단계(apt-get, useradd)를 amd64 러너에서 돌리려고 에뮬레이터를 켠다.
-      # Gradle 빌드는 Dockerfile에서 러너 플랫폼으로 한 번만 돈다($BUILDPLATFORM).
+      # Gradle 빌드는 여기서 돌지 않는다(아래 build-contexts).
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
 
@@ -83,6 +104,11 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          # Dockerfile의 build 단계(Gradle 빌드)를 실행하지 않고, 받은 jar가 든 폴더가 그 단계를 대신한다.
+          # 실행 단계의 COPY --from=build /workspace/build/libs/*.jar 가 이 폴더에서 jar를 가져간다.
+          # 그래서 이미지 빌드는 의존성을 받지 않고(Maven Central에 가지 않는다), 테스트한 바로 그 jar가 배포된다.
+          build-contexts: |
+            build=${{ runner.temp }}/image-context
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

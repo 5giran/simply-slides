@@ -67,14 +67,3 @@ val frontTest by tasks.registering(Exec::class) {
 tasks.named("check") {
 	dependsOn(frontTest)
 }
-
-// 이미지 빌드(Dockerfile)가 소스를 복사하기 전에 의존성만 먼저 받으려고 부른다.
-// 받은 파일이 Docker 레이어 하나로 남아서, 빌드 파일이 그대로면 다음 이미지 빌드는 Maven Central에 가지 않는다.
-val downloadDependencies by tasks.registering {
-	group = "build setup"
-	description = "컴파일과 실행에 쓰는 의존성을 미리 받는다"
-	val classpaths = files(configurations.compileClasspath, configurations.runtimeClasspath, configurations.annotationProcessor)
-	doLast {
-		logger.lifecycle("의존성 파일 ${classpaths.files.size}개를 받았다")
-	}
-}

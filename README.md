@@ -191,11 +191,17 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 - 로컬과 테스트에는 CDN이 없어서 운영에서만 드러났다.
 
 ### main의 이미지 빌드가 Maven Central의 429로 실패했다
-- 문제: `main`에 머지한 뒤 `image` job이 실패해 배포가 되지 않았다. 테스트(`build` job)는 통과했다. Docker 안의 Gradle이 플러그인과 의존성을 받다가 Maven Central에서 429(Too Many Requests)를 받았다.
-- 원인: 이미지 빌드가 실행될 때마다 Gradle 배포판과 의존성을 전부 새로 받고 있었다. 받은 것을 캐시 마운트(`--mount=type=cache`)에 두었는데, GitHub 러너는 실행마다 새로 떠서 마운트가 늘 비어 있다. `cache-to: type=gha`가 저장하는 것은 레이어이고 캐시 마운트의 내용은 저장하지 않는다. 성공한 이전 실행의 로그에도 매번 `Downloading gradle-9.9.3-bin.zip`이 있었다. 러너는 IP를 다른 저장소들과 함께 쓴다. 매번 전부 받는 빌드는 한도에 걸릴 기회가 그만큼 많다.
-- 해결: 의존성 받기를 소스 복사보다 앞의 레이어로 나눴다([Dockerfile](Dockerfile), [build.gradle.kts](build.gradle.kts)의 `downloadDependencies`). 이 레이어는 빌드 파일(`build.gradle.kts`, `gradle/`)이 바뀔 때만 다시 만들어지고 레이어 캐시에 실린다. 소스만 바뀐 빌드는 Maven Central에 가지 않는다.
-- 확인(로컬): 의존성 레이어를 만든 뒤 `bootJar` 단계를 네트워크 없이(`RUN --network=none`) 돌려 성공했다. Gradle 단계는 전부 받을 때 32초 + 9초, 의존성 레이어가 캐시에 있으면 9초다.
-- 감수한 것: 빌드 파일을 바꾼 빌드와 캐시가 지워진 뒤의 첫 빌드(GitHub 캐시는 7일 동안 쓰이지 않으면 지워진다)는 여전히 전부 받는다. 그때 429를 받으면 job을 다시 실행한다. 로컬에서도 빌드 파일을 바꾸면 의존성을 전부 다시 받는다(캐시 마운트를 쓸 때는 남아 있었다).
+- 문제: `main`에 머지한 뒤 `image` job이 실패해 배포가 되지 않았다. 테스트(`build` job)는 통과했다. Docker 안의 Gradle이 플러그인과 의존성을 받다가 Maven Central에서 429(Too Many Requests)를 받았다. 다시 실행한 것까지 18분 동안 네 번이 모두 429였고, 같은 주소를 러너 밖에서 받으면 200이었다.
+- 원인: 코드를 두 번 빌드하고 있었다. `build` job이 테스트하며 만든 jar는 버리고, `image` job이 Docker 안에서 처음부터 다시 빌드했다. `build` job은 받은 의존성을 GitHub 캐시에 두지만, Docker 안의 Gradle은 캐시 마운트(`--mount=type=cache`)에 두었다. 러너는 실행마다 새로 떠서 마운트가 늘 비어 있고, `cache-to: type=gha`가 저장하는 것은 레이어이지 캐시 마운트의 내용이 아니다. 그래서 이미지 빌드마다 Gradle 배포판과 의존성을 전부 새로 받았다. 성공한 이전 실행의 로그에도 매번 `Downloading gradle-9.9.3-bin.zip`이 있다.
+- 해결: 한 번만 빌드한다. `build` job이 테스트한 jar를 아티팩트로 올리고, `image` job은 그 jar가 든 폴더로 Dockerfile의 `build` 단계를 대신한다([ci.yml](.github/workflows/ci.yml)의 `build-contexts`). 이미지 빌드는 Gradle을 실행하지 않아 Maven Central에 가지 않고, 테스트한 바로 그 jar가 배포된다. Dockerfile의 명령은 그대로라 로컬에서는 전처럼 소스에서 빌드한다.
+- 먼저 해 본 것: 의존성 받기를 Docker 레이어로 나눠 레이어 캐시에 실리게 했다. 두 가지가 부족했다.
+  - 한 번은 전부 받는 데 성공해야 캐시가 생기는데, 막혀 있는 동안에는 그 한 번이 되지 않는다.
+  - 이를 위해 `build.gradle.kts`에 태스크를 추가하자 `build` job의 Gradle 캐시까지 빗나갔다. 캐시 키가 빌드 파일의 해시이고 정확히 같을 때만 복원한다. `build` job도 전부 새로 받다가 429로 실패했다.
+- 확인(로컬): CI와 같은 인자(`--platform linux/amd64,linux/arm64 --build-context build=<jar 폴더>`)로 이미지를 만들었다. `build` 단계(JDK 이미지, Gradle)는 실행되지 않고 두 아키텍처 모두 jar만 복사되어 6초에 끝났다(실행 단계의 레이어는 캐시에 있었다).
+- 감수한 것
+  - 빌드 파일을 바꾸는 PR에서는 `build` job이 의존성을 전부 새로 받는다. 그때 Maven Central이 막혀 있으면 실패한다.
+  - Dockerfile만 읽으면 CI가 `build` 단계를 건너뛰는 것이 보이지 않는다. Dockerfile과 ci.yml 양쪽 주석에 적었다. 단계 이름(`build`)이나 jar 경로를 바꾸면 두 파일을 함께 바꿔야 한다.
+  - 로컬 이미지는 소스에서 빌드하고 CI 이미지는 테스트한 jar로 만든다. 만드는 길이 둘이다.
 
 ## 설계 결정
 
@@ -773,6 +779,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - job 이름은 `build`로 고정한다. `main` 보호 규칙의 필수 체크가 이 이름을 가리킨다.
 - 워크플로 권한은 읽기 전용(`contents: read`)이고, 같은 브랜치에 새 커밋이 오면 이전 실행을 취소한다. 실패하면 테스트 리포트를 내려받을 수 있게 올린다.
 - `main` push에서만 `build` 뒤에 `image`(GHCR에 올리기)와 `deployed`(서버 반영 확인)가 돈다. 아래 "배포는 서버가 받아 간다".
+- `build`가 테스트한 jar를 아티팩트로 올리고 `image`는 그 jar로 이미지를 만든다. 코드를 한 번만 빌드하고, 테스트한 jar가 그대로 배포된다. PR에서도 올려서(하루 보관) 올리는 단계가 깨지면 머지 전에 드러난다. 위 "main의 이미지 빌드가 Maven Central의 429로 실패했다".
 
 ### 배포는 서버가 받아 간다 (pull)
 - 서버의 systemd 타이머가 1분마다 GHCR의 `main` 이미지를 확인한다. 이미지 라벨(`org.opencontainers.image.revision`)의 커밋 SHA가 지금 배포된 것과 다르면, 저장소를 그 커밋으로 맞추고(compose·nginx 설정) `SHA` 태그 이미지로 컨테이너를 바꾼다.
@@ -780,7 +787,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - 왜: 서버로 들어오는 배포 경로가 없다. SSH로 밀어 넣으려면 22번 포트를 GitHub Actions 러너 전체(사실상 인터넷 전체)에 열고 SSH 키와 서버 주소를 GitHub에 둬야 한다. 받아 가는 방식이면 GitHub에는 SSH 키도 서버 주소도 없고, 비밀 값이 하나도 없다. 저장소와 패키지가 공개라 서버는 인증 없이 받는다.
 - 고려한 대안: SSH push(`authorized_keys`의 `command=`로 배포 스크립트 하나만 허용). 배포 로그가 Actions에 바로 보이는 장점이 있지만 위 이유로 고르지 않았다.
 - 실패 처리: `docker compose up --wait`가 헬스체크 통과를 기다린다. 실패하면 직전 SHA로 되돌리고, 실패한 SHA는 자동으로 다시 시도하지 않는다. 이미지는 SHA 태그로 남아 있어 `deploy.sh <SHA>`로 언제든 되돌린다.
-- 이미지는 amd64·arm64 두 가지로 만든다. jar는 아키텍처와 무관해서 Gradle 빌드는 러너 플랫폼(`$BUILDPLATFORM`)에서 한 번만 하고, 실행 단계만 아키텍처별로 만든다(arm64를 에뮬레이션으로 Gradle 빌드하면 매우 느리다). Arm 서버로 옮겨도 이미지를 다시 만들 필요가 없다.
+- 이미지는 amd64·arm64 두 가지로 만든다. jar는 아키텍처와 무관해서 한 번만 만들고, 실행 단계만 아키텍처별로 만든다. CI에서는 `build` job이 테스트한 jar를 그대로 넣는다. 로컬에서 Dockerfile로 만들 때는 Gradle 빌드가 빌드하는 기계의 플랫폼(`$BUILDPLATFORM`)에서 한 번만 돈다(arm64를 에뮬레이션으로 Gradle 빌드하면 매우 느리다). Arm 서버로 옮겨도 이미지를 다시 만들 필요가 없다.
 - 감수한 것
   - 머지 뒤 반영까지 최대 1분이 더 걸린다. 서버가 1분마다 GHCR에 매니페스트를 묻는다.
   - 서버가 한 대라 교체하는 동안 끊긴다. 로컬에서 같은 스크립트로 잰 결과 헬스 확인 요청이 2.6초 동안 502였다(0.1초 간격). 무중단(두 벌 띄우고 전환)은 4GB 메모리에 앱 두 벌(2g)이 들어가지 않아 하지 않았다.
