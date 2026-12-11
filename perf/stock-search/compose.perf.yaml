@@ -1,0 +1,23 @@
+# 성능 측정 계획 7번을 잴 때만 compose.yaml 위에 덮어쓴다(perf/stock-search/README.md).
+services:
+  # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다.
+  app:
+    cpus: 2
+    environment:
+      # 앱이 진짜 Pixabay 대신 아래 가짜 서버를 부른다. 키는 아무 값이나 있으면 된다(없으면 앱이 Pixabay를 부르지 않는다).
+      PIXABAY_API_URL: http://fake-pixabay:8000/api/
+      PIXABAY_API_KEY: perf-key
+    depends_on:
+      fake-pixabay:
+        condition: service_started
+
+  # 응답을 300ms 뒤에 주고, 받은 호출 수를 센다. 호출 수를 읽으려고 이 컴퓨터에만 포트를 연다.
+  fake-pixabay:
+    image: python:3.14-alpine
+    command: ["python", "/perf/fake_pixabay.py"]
+    environment:
+      FAKE_PIXABAY_DELAY_MS: "300"
+    volumes:
+      - ./perf/stock-search:/perf:ro
+    ports:
+      - "127.0.0.1:${FAKE_PIXABAY_PORT:-8089}:8000"
