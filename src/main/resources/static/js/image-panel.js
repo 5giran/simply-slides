@@ -91,18 +91,20 @@ export function unusedFailures(images, slides) {
  * @param model.slide 사진을 넣을 슬라이드. 새 장에 넣을 사진을 고르는 중이면 null
  * @param model.field 사진을 넣을 칸의 경로('image', 'members.1.image'). 이 장에 이미지 칸이 없으면 null
  * @param model.creating 새 장에 넣을 사진을 고르는 중이면 그 레이아웃의 이름
+ * @param model.changing 레이아웃을 바꾸려고 사진을 고르는 중이면 바뀔 레이아웃의 이름
  * @param model.images, model.uploads, model.failures panelItems와 같다
  * @param model.stockOpen 무료 소재 검색을 보는 중인가. 그동안에는 지금 칸의 조정과 이 덱의 이미지를 접어 둔다
  *   (검색 결과가 들어갈 자리를 비운다). 출처 버튼은 그대로 있어서 올리기와 이 덱의 이미지로 언제든 돌아간다
  * @param actions { upload(), toggleStock(), pick(event, imageId), selectField(field), setFit(fit), setAnchor(anchor), remove() }
  */
-export function imagePanelView({ slide = null, field = null, creating = null, images, uploads, failures, stockOpen = false }, actions) {
+export function imagePanelView({ slide = null, field = null, creating = null, changing = null, images, uploads, failures, stockOpen = false }, actions) {
 	const byId = imageMap(images);
 	const kind = slide ? imageSlotKind(slide.layout) : null;
 	const slot = slide && field ? getField(slide.content, field) ?? null : null;
 	const { tiles, notices } = panelItems(images, uploads, failures);
 	return h('div', { class: 'image-panel__body' }, [
 		creating && h('p', { class: 'dialog__text' }, [`${creating} 장에 넣을 사진을 골라 주세요. 고르면 새 장이 만들어져요.`]),
+		changing && h('p', { class: 'dialog__text' }, [`${changing} 레이아웃으로 바꾸려면 사진이 필요해요. 고르면 그 사진으로 바뀌어요.`]),
 		slide && kind === null && h('p', { class: 'dialog__text' }, ['이 장에는 사진 칸이 없어요. [새 장]에서 사진 꽉이나 사진+글을 고르면 사진을 넣을 수 있어요.']),
 		kind === 'member' && memberButtons(slide, field, actions),
 		slot && !stockOpen && adjustment(slide, kind, slot, byId, actions),

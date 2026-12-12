@@ -156,6 +156,12 @@ test('새 장에 넣을 사진을 고르는 중이면 그렇게 알려 준다', 
 	assert.ok(texts(tree).some((text) => text.startsWith('사진 꽉 장에 넣을 사진을')));
 });
 
+test('레이아웃을 바꾸려고 사진을 고르는 중이면 그렇게 알려 준다', () => {
+	const tree = imagePanelView(model({ changing: '사진+글' }), actions);
+
+	assert.ok(texts(tree).some((text) => text.startsWith('사진+글 레이아웃으로 바꾸려면 사진이 필요해요')));
+});
+
 test('칸에 사진이 있으면 표시 방식과 보일 위치를 고를 수 있고, 지금 값이 눌려 있다', () => {
 	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1 } });
 
