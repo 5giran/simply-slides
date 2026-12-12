@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -96,6 +97,32 @@ public interface DeckImageRepository extends JpaRepository<DeckImage, Long> {
 			where i.id = :id and i.deckId = :deckId and i.status <> com.simplyslides.image.ImageStatus.PROCESSING
 			""")
 	int deleteUnlessProcessing(long id, long deckId);
+
+	/**
+	 * 예약 정리가 지울 후보: 이 상태가 된 지 오래된(before보다 앞선) 덱 이미지를 오래된 순으로 limit건.
+	 * idx_deck_image_status_changed(status, status_changed_at)의 순서 그대로 읽는다. 대상이 아닌 행(대부분인 READY)은 읽지 않는다.
+	 * 다음 묶음은 앞 묶음의 마지막 행 다음부터 읽는다(afterChangedAt, afterId). 몇 번째부터(OFFSET)로 세지 않는 이유:
+	 * 앞 묶음에서 지운 만큼 뒤의 행이 당겨져서 건너뛰는 행이 생긴다. 시각이 같은 행이 여럿일 수 있어 ID까지 함께 비교한다.
+	 */
+	@Query("""
+			select i from DeckImage i
+			where i.status = :status and i.statusChangedAt < :before
+				and (i.statusChangedAt > :afterChangedAt or (i.statusChangedAt = :afterChangedAt and i.id > :afterId))
+			order by i.statusChangedAt, i.id
+			""")
+	List<DeckImage> findStale(ImageStatus status, Instant before, Instant afterChangedAt, long afterId, Limit limit);
+
+	/**
+	 * 후보 중 지금도 조건에 맞는 것만 지운다. 지운 행 수를 돌려준다.
+	 * 후보를 읽은 뒤에 상태가 바뀌었을 수 있다(완료 알림이 와서 PROCESSING이 됐거나, 대기열이 차서 UPLOADING으로 돌아오며 시각이 새로 찍혔다).
+	 * 그래서 ID만으로 지우지 않고 "이 상태가 된 지 오래됐다"는 조건을 DELETE 문장에 다시 담는다.
+	 */
+	@Modifying
+	@Query("""
+			delete from DeckImage i
+			where i.deckId = :deckId and i.id in :ids and i.status = :status and i.statusChangedAt < :before
+			""")
+	int deleteStale(long deckId, Collection<Long> ids, ImageStatus status, Instant before);
 
 	// 서버가 시작할 때 한 번 부른다(ImageProcessingQueue).
 	@Transactional

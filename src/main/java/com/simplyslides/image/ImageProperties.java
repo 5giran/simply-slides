@@ -16,11 +16,13 @@ import org.springframework.util.unit.DataSize;
  * @param maxPixels 디코딩 전에 헤더로 검사하는 픽셀 수(가로 x 세로) 상한
  * @param decodeBudget 이미지 한 장을 픽셀로 풀 때 쓰는 메모리의 상한
  * @param mergedIdTtl 같은 덱의 중복 이미지를 합친 뒤 "새 ID → 먼저 있던 ID"를 기억하는 시간
+ * @param processing 처리 대기열의 상한
+ * @param cleanup 예약 정리가 지우는 기준
  */
 @ConfigurationProperties("app.image")
 public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int maxImagesPerDeck,
 		Duration uploadUrlTtl, int webpQuality, long maxPixels, DataSize decodeBudget,
-		Duration mergedIdTtl, Processing processing) {
+		Duration mergedIdTtl, Processing processing, Cleanup cleanup) {
 
 	/**
 	 * @param concurrency 동시에 처리하는 이미지 수
@@ -29,6 +31,16 @@ public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int 
 	 * @param retryAfter 대기열이 찼을 때 응답의 Retry-After
 	 */
 	public record Processing(int concurrency, int queueCapacity, Duration timeout, Duration retryAfter) {
+	}
+
+	/**
+	 * 정리가 도는 간격(app.image.cleanup.interval)은 여기 없다. @Scheduled가 설정에서 바로 읽는다(ImageCleanupJob).
+	 *
+	 * @param failedAfter FAILED가 된 뒤 이 시간이 지나면 지운다
+	 * @param uploadingGrace UPLOADING은 업로드 URL의 유효 시간(uploadUrlTtl)이 지나고도 이만큼 더 기다렸다가 지운다
+	 * @param batchSize 정리 대상을 한 번에 읽는 수
+	 */
+	public record Cleanup(Duration failedAfter, Duration uploadingGrace, int batchSize) {
 	}
 
 }

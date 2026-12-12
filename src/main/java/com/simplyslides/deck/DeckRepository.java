@@ -32,6 +32,13 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	@Query("update Deck d set d.version = d.version + 1, d.updatedAt = :now where d.id = :id and d.version = :expectedVersion")
 	int increaseVersion(long id, long expectedVersion, Instant now);
 
+	/**
+	 * 버전은 그대로 두고 덱 행 잠금만 잡는다. 트랜잭션이 끝날 때 풀린다. 덱이 없으면 비어 있다.
+	 * increaseVersion의 UPDATE와 같은 행을 잠그므로, 덱을 바꾸는 요청과 여기서 줄을 선다.
+	 */
+	@Query(value = "SELECT id FROM deck WHERE id = :id FOR UPDATE", nativeQuery = true)
+	Optional<Long> lockById(long id);
+
 	@Modifying
 	@Query("update Deck d set d.title = :title where d.id = :id")
 	int updateTitle(long id, String title);

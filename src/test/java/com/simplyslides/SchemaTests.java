@@ -44,6 +44,18 @@ class SchemaTests {
 				"image_file(content_hash)", "deck_image(deck_id,image_file_id)", "pdf_export(deck_id,deck_version)");
 	}
 
+	// 예약 정리가 "오래된 FAILED / UPLOADING"만 읽는 길이다(V3). 칸의 순서가 바뀌면 시각 범위로 읽지 못한다.
+	@Test
+	void 덱_이미지에_상태와_상태_변경_시각_순서의_인덱스가_있다() {
+		String columns = jdbcTemplate.queryForObject("""
+				SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+				WHERE table_schema = DATABASE() AND table_name = 'deck_image'
+				  AND index_name = 'idx_deck_image_status_changed'
+				""", String.class);
+
+		assertThat(columns).isEqualTo("status,status_changed_at");
+	}
+
 	// 유니크로 두면 순서를 한 칸씩 미는 도중에 같은 순서가 잠깐 겹쳐 실패한다.
 	@Test
 	void 슬라이드_순서_인덱스는_유니크가_아니다() {
