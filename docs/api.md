@@ -64,7 +64,7 @@
 | 메서드 | 경로 | 요청 | 응답 | 비고 |
 |---|---|---|---|---|
 | POST | `/api/deck/images/uploads` | 파일 형식, 크기 | 201. 덱 이미지 ID, presigned 업로드 URL, 만료 시각 | 상태 UPLOADING. 형식·크기·덱당 이미지 수 검사. 횟수 제한 |
-| POST | `/api/deck/images/{imageId}/complete` | — | 202. 상태 PROCESSING | 업로드 완료 알림. 대기열이 차면 503 |
+| POST | `/api/deck/images/{imageId}/complete` | — | 202. 상태 PROCESSING | 업로드 완료 알림. 대기열이 차면 503. 업로드 URL의 유효 시간이 지나고 10분이 더 지나도록 알림이 없으면 서버가 덱 이미지를 지우고, 그 뒤의 알림은 404 |
 | POST | `/api/deck/images/pixabay` | `{ "photoId": 113735 }` | 202. 덱 이미지 ID, 상태 PROCESSING, 출처 `PIXABAY`, 작가 이름·작가 링크·사진 페이지 링크 | 서버가 사진 ID로 주소와 작가 정보를 받아 Pixabay 이미지 서버에서 내려받는다. 덱당 이미지 수 검사. 횟수 제한. 대기열이 차면 503 |
 | POST | `/api/deck/images/url` | 이미지 주소 | 202. 덱 이미지 ID, 상태 PROCESSING | 확장 기능. SSRF 검사 |
 | GET | `/api/deck/images` | — | 200. 이 덱의 이미지 목록(상태, 크기별 주소, 가로세로, 대표 색, 출처) | "이미 쓴 이미지" 목록 |
