@@ -111,6 +111,81 @@ export function addAgendaItem(content, text) {
 	return { ...content, items: [...(content.items ?? []), text] };
 }
 
+// ── 레이아웃 바꾸기 ──
+
+// 화면에서 서로 바꿀 수 있는 레이아웃(강조 4종)의 칸. 글 칸은 화면에 보이는 순서대로 [칸 이름, 확인 창에 쓸 이름]이다.
+// 구성원·목차는 목록이라 여기에 없고, 표지의 레이아웃은 서버가 막는다(docs/spec.md "레이아웃 변경").
+const CHANGEABLE = {
+	STATEMENT: { texts: [['text', '문장']], image: false },
+	FULL_PHOTO: { texts: [['caption', '캡션']], image: true },
+	PHOTO_TEXT: { texts: [['text', '글']], image: true },
+	BIG_NUMBER: { texts: [['number', '숫자'], ['description', '설명']], image: false },
+};
+
+/** 이 레이아웃의 장을 바꿀 수 있는 레이아웃들(LAYOUT_CHOICES의 항목). 바꿀 수 없는 레이아웃이면 빈 배열. */
+export function layoutChangeTargets(layout) {
+	if (!CHANGEABLE[layout]) {
+		return [];
+	}
+	return LAYOUT_CHOICES.filter((choice) => CHANGEABLE[choice.layout] && choice.layout !== layout);
+}
+
+/**
+ * 레이아웃을 바꿨을 때의 내용. 같은 종류의 칸끼리 옮기고 받을 칸이 없는 내용은 버린다.
+ * - 글: 칸 순서대로 옮긴다(첫 글 칸 → 첫 글 칸). 빈 칸은 옮기지 않는다
+ * - 사진: 사진 칸으로 옮긴다. 표시 방식은 그대로 두고 보일 영역은 버린다(영역은 칸의 비율에 맞춰 만든 값이다)
+ *
+ * @returns { content, dropped, missing }
+ *   - dropped: 내용이 있는데 받을 칸이 없어 버려지는 칸의 이름들. 화면이 바꾸기 전에 한 번 확인한다
+ *   - missing.text: 바뀔 레이아웃의 필수 글 칸이 비어 있으면 그 칸의 이름, 아니면 null
+ *   - missing.image: 바뀔 레이아웃에 사진이 필수인데 없는가
+ *   모자란 칸은 화면이 받아서 setField·setImage로 채운 뒤에 보낸다. 빈 채로 보내면 서버가 400으로 거절한다.
+ */
+export function changeLayout(from, content, to) {
+	const source = CHANGEABLE[from];
+	const target = CHANGEABLE[to];
+	if (!source || !target || from === to) {
+		throw new Error(`화면에서 바꿀 수 없는 레이아웃: ${from} → ${to}`);
+	}
+	const changed = {};
+	const dropped = [];
+
+	source.texts.forEach(([key, name], order) => {
+		const value = content[key];
+		if (typeof value !== 'string' || value.trim() === '') {
+			return;
+		}
+		const slot = target.texts[order];
+		if (slot) {
+			changed[slot[0]] = value;
+		}
+		else {
+			dropped.push(name);
+		}
+	});
+
+	const image = content.image;
+	if (image && target.image) {
+		changed.image = image.fit ? { imageId: image.imageId, fit: image.fit } : { imageId: image.imageId };
+	}
+	else if (image) {
+		dropped.push('사진');
+	}
+
+	const missingText = target.texts.map(([key]) => key).find((key) => REQUIRED_FIELDS.has(key) && !(key in changed)) ?? null;
+	return { content: changed, dropped, missing: { text: missingText, image: imageRequired(to) && !changed.image } };
+}
+
+/** 레이아웃을 바꾸면 버려지는 칸을 확인 창에 알리는 문장. 사진은 덱에 남고, 글은 되돌릴 수 없다. */
+export function droppedMessage(dropped) {
+	const texts = dropped.some((name) => name !== '사진');
+	return [
+		`새 레이아웃에 자리가 없어서 빠지는 칸: ${dropped.join(', ')}.`,
+		texts && '빠진 글은 되돌릴 수 없어요.',
+		dropped.includes('사진') && '사진은 "이 덱에서 쓴 이미지"에 남아요.',
+	].filter(Boolean).join(' ');
+}
+
 // ── 이미지 칸 ──
 
 // 레이아웃의 이미지 칸: 종류(image-fit.js SLOT_RATIOS의 키)와 필수 여부(docs/spec.md 레이아웃 표).

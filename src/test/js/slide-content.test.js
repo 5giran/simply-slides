@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, defaultImageField, getField, imageRequired, imageSlotKind,
-	newContent, setField, setImage,
+	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, changeLayout, defaultImageField, droppedMessage, getField, imageRequired, imageSlotKind,
+	layoutChangeTargets, newContent, setField, setImage,
 } from '../../main/resources/static/js/slide-content.js';
 import { deepFreeze } from './support.js';
 
@@ -141,4 +141,91 @@ test('구성원의 이름이나 역할을 고쳐도 사진은 그대로다', () 
 
 	assert.deepEqual(setField(team, 'members.0.name', '나'), { members: [{ name: '나', image: { imageId: 4 } }] });
 	assert.deepEqual(setField(team, 'members.0.role', '기획'), { members: [{ name: '가', image: { imageId: 4 }, role: '기획' }] });
+});
+
+// ── 레이아웃 바꾸기 (docs/acceptance.md "레이아웃 바꾸기 (화면)") ──
+
+const CROP = { x: 0, y: 0.1, width: 1, height: 0.75 };
+// 칸이 모두 찬 내용. 사진에는 표시 방식과 보일 영역이 모두 있다.
+const FULL = deepFreeze({
+	STATEMENT: { text: '문장' },
+	FULL_PHOTO: { image: { imageId: 7, fit: 'CONTAIN', crop: CROP }, caption: '캡션' },
+	PHOTO_TEXT: { image: { imageId: 7, fit: 'CONTAIN', crop: CROP }, text: '글' },
+	BIG_NUMBER: { number: '87%', description: '설명' },
+});
+const MOVED_IMAGE = { imageId: 7, fit: 'CONTAIN' };
+
+// [원래, 바뀔 레이아웃, 바뀐 내용, 버려지는 칸, 모자란 것]
+const CHANGES = [
+	['STATEMENT', 'FULL_PHOTO', { caption: '문장' }, [], { text: null, image: true }],
+	['STATEMENT', 'PHOTO_TEXT', { text: '문장' }, [], { text: null, image: true }],
+	['STATEMENT', 'BIG_NUMBER', { number: '문장' }, [], { text: null, image: false }],
+	['FULL_PHOTO', 'STATEMENT', { text: '캡션' }, ['사진'], { text: null, image: false }],
+	['FULL_PHOTO', 'PHOTO_TEXT', { image: MOVED_IMAGE, text: '캡션' }, [], { text: null, image: false }],
+	['FULL_PHOTO', 'BIG_NUMBER', { number: '캡션' }, ['사진'], { text: null, image: false }],
+	['PHOTO_TEXT', 'STATEMENT', { text: '글' }, ['사진'], { text: null, image: false }],
+	['PHOTO_TEXT', 'FULL_PHOTO', { image: MOVED_IMAGE, caption: '글' }, [], { text: null, image: false }],
+	['PHOTO_TEXT', 'BIG_NUMBER', { number: '글' }, ['사진'], { text: null, image: false }],
+	['BIG_NUMBER', 'STATEMENT', { text: '87%' }, ['설명'], { text: null, image: false }],
+	['BIG_NUMBER', 'FULL_PHOTO', { caption: '87%' }, ['설명'], { text: null, image: true }],
+	['BIG_NUMBER', 'PHOTO_TEXT', { text: '87%' }, ['설명'], { text: null, image: true }],
+];
+
+test('레이아웃 바꾸기: 강조 레이아웃끼리는 서로 바꿀 수 있고 자기 자신은 없다', () => {
+	const targets = (layout) => layoutChangeTargets(layout).map((choice) => choice.layout);
+
+	assert.deepEqual(targets('STATEMENT'), ['FULL_PHOTO', 'PHOTO_TEXT', 'BIG_NUMBER']);
+	assert.deepEqual(targets('FULL_PHOTO'), ['STATEMENT', 'PHOTO_TEXT', 'BIG_NUMBER']);
+	assert.deepEqual(targets('PHOTO_TEXT'), ['STATEMENT', 'FULL_PHOTO', 'BIG_NUMBER']);
+	assert.deepEqual(targets('BIG_NUMBER'), ['STATEMENT', 'FULL_PHOTO', 'PHOTO_TEXT']);
+});
+
+test('레이아웃 바꾸기: 구성원·목차·앞표지·뒷표지는 바꿀 수 있는 레이아웃이 없다', () => {
+	for (const layout of ['TEAM', 'AGENDA', 'FRONT_COVER', 'BACK_COVER']) {
+		assert.deepEqual(layoutChangeTargets(layout), [], layout);
+	}
+	assert.throws(() => changeLayout('TEAM', { members: [{ name: '가' }] }, 'STATEMENT'));
+	assert.throws(() => changeLayout('STATEMENT', { text: '문장' }, 'AGENDA'));
+});
+
+test('레이아웃 바꾸기: 12가지 조합에서 글은 글 칸으로 순서대로, 사진은 사진 칸으로 옮기고 받을 칸이 없는 내용은 버려지는 것으로 나온다', () => {
+	assert.equal(CHANGES.length, 12);
+	for (const [from, to, content, dropped, missing] of CHANGES) {
+		assert.deepEqual(changeLayout(from, FULL[from], to), { content, dropped, missing }, `${from} → ${to}`);
+	}
+});
+
+test('레이아웃 바꾸기: 버려지는 칸이 비어 있으면 버려지는 것이 없다', () => {
+	assert.deepEqual(changeLayout('BIG_NUMBER', { number: '87%' }, 'STATEMENT').dropped, []);
+	assert.deepEqual(changeLayout('BIG_NUMBER', { number: '87%', description: '  ' }, 'STATEMENT').dropped, []);
+});
+
+test('레이아웃 바꾸기: 옮긴 사진은 표시 방식은 그대로이고 보일 영역은 없다', () => {
+	const filled = changeLayout('FULL_PHOTO', { image: { imageId: 7, crop: CROP } }, 'PHOTO_TEXT');
+	const contained = changeLayout('PHOTO_TEXT', FULL.PHOTO_TEXT, 'FULL_PHOTO');
+
+	assert.deepEqual(filled.content.image, { imageId: 7 });
+	assert.deepEqual(contained.content.image, { imageId: 7, fit: 'CONTAIN' });
+});
+
+test('레이아웃 바꾸기: 바뀔 레이아웃의 필수 글이 비어 있으면 그 칸의 이름이 나오고, 선택 글은 비어도 된다', () => {
+	const photoOnly = deepFreeze({ image: { imageId: 7 } });
+
+	assert.deepEqual(changeLayout('FULL_PHOTO', photoOnly, 'STATEMENT'), { content: {}, dropped: ['사진'], missing: { text: 'text', image: false } });
+	assert.deepEqual(changeLayout('FULL_PHOTO', photoOnly, 'PHOTO_TEXT'), { content: { image: { imageId: 7 } }, dropped: [], missing: { text: 'text', image: false } });
+	assert.deepEqual(changeLayout('FULL_PHOTO', photoOnly, 'BIG_NUMBER').missing, { text: 'number', image: false });
+	// 사진 꽉의 캡션은 선택 칸이다
+	assert.deepEqual(changeLayout('PHOTO_TEXT', { image: { imageId: 7 }, text: ' ' }, 'FULL_PHOTO'), { content: { image: { imageId: 7 } }, dropped: [], missing: { text: null, image: false } });
+});
+
+test('레이아웃 바꾸기: 모자란 칸을 채우면 서버에 보낼 내용이 된다', () => {
+	const change = changeLayout('BIG_NUMBER', { number: '87%' }, 'PHOTO_TEXT');
+
+	assert.deepEqual(setImage(change.content, 'image', { imageId: 3 }), { text: '87%', image: { imageId: 3 } });
+	assert.deepEqual(setField(changeLayout('FULL_PHOTO', { image: { imageId: 7 } }, 'STATEMENT').content, 'text', '새 문장'), { text: '새 문장' });
+});
+
+test('레이아웃 바꾸기: 확인 문장은 빠지는 칸을 적고, 글은 되돌릴 수 없다는 것과 사진은 덱에 남는다는 것을 구분한다', () => {
+	assert.equal(droppedMessage(['설명']), '새 레이아웃에 자리가 없어서 빠지는 칸: 설명. 빠진 글은 되돌릴 수 없어요.');
+	assert.equal(droppedMessage(['사진']), '새 레이아웃에 자리가 없어서 빠지는 칸: 사진. 사진은 "이 덱에서 쓴 이미지"에 남아요.');
 });

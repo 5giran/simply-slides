@@ -353,10 +353,15 @@ p {
 	margin: 0 auto;
 }
 
+/* 몇 번째 장인지 + 레이아웃 이름. 이름이 버튼인 장과 글자뿐인 장의 높이가 같아야 넘길 때 슬라이드가 위아래로 움직이지 않는다. */
 .stage__caption {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-1);
+	min-height: 48px;
 	color: var(--text-dim);
 	font-size: 14px;
-	text-align: center;
 }
 
 /* 편집할 수 있는 칸: 누를 수 있다는 표시 */

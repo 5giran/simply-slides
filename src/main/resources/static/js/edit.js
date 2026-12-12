@@ -11,8 +11,8 @@ import { imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from '.
 import { ACCEPTED_TYPES, prepareFile, uploadImage, waitForImage } from './image-upload.js';
 import { makePdf, pdfErrorMessage, pdfExportView, pdfFailureMessage } from './pdf-export.js';
 import {
-	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, defaultImageField, getField, imageSlotKind, layoutName,
-	newContent, setField, setImage,
+	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, changeLayout, defaultImageField, droppedMessage, getField, imageSlotKind,
+	layoutChangeTargets, layoutName, newContent, setField, setImage,
 } from './slide-content.js';
 import { openPlayer } from './player.js';
 import { slideTree } from './slide-render.js';
@@ -30,7 +30,10 @@ const state = {
 	images: [], // 이 덱의 이미지(GET /api/deck의 images). 처리 결과를 조회해 덱과 따로 갱신한다
 	uploads: [], // 올리는 중인 파일: { key, step: 'queued' | 'preparing' | 'uploading' | 'waiting' | 'failed', message }
 	imageFailures: new Set(), // 이 화면을 연 뒤에 실패한 이미지의 ID. 패널이 이유를 문장으로 보여 준다
-	panel: null, // 열려 있는 이미지 패널: { slideId, field, create }. create는 새 장을 만드는 중일 때 { layout, text }
+	// 열려 있는 이미지 패널: { slideId, field, create, change }
+	// - create: 새 장에 넣을 사진을 고르는 중일 때 { layout, text }
+	// - change: 레이아웃을 바꾸려고 사진을 고르는 중일 때 { slideId, from, layout, content }
+	panel: null,
 	stock: newStockState(), // 무료 소재 검색(stock-photos.js). 패널을 닫아도 남아서, 다시 열면 보던 결과로 돌아간다
 	index: 0, // 보고 있는 슬라이드의 순서
 	view: 'slide', // 'slide'(한 장 편집) | 'overview'(전체보기)
@@ -209,10 +212,11 @@ function finishEditing(slot, slideId, field, value, original) {
 }
 
 /** 슬라이드 내용을 통째로 바꿔 저장한다(PUT). 화면 상태는 먼저 고치고, 실패하면 recover가 서버 상태로 되돌린다. */
-function saveContent(slide, content) {
-	const changed = { ...slide, content };
+// 내용을 고쳐 저장한다. layout을 주면 레이아웃도 함께 바꾼다(서버는 같은 PUT으로 받는다).
+function saveContent(slide, content, layout = slide.layout) {
+	const changed = { ...slide, layout, content };
 	state.deck.slides = replaceSlide(state.deck.slides, changed);
-	mutate((etag) => api.replaceSlide(etag, slide.id, { layout: slide.layout, content }));
+	mutate((etag) => api.replaceSlide(etag, slide.id, { layout, content }));
 	return changed;
 }
 
@@ -271,6 +275,67 @@ async function addSlide(layout, content) {
 	if (added) {
 		render();
 	}
+}
+
+// ── 레이아웃 바꾸기: 슬라이드 아래의 레이아웃 이름(강조 레이아웃끼리만) ──
+
+// 고르기 → (버려지는 칸이 있으면) 확인 → (필수 글이 비면) 입력 → (필수 사진이 없으면) 이미지 패널 → 저장.
+// 어느 단계에서든 닫으면 바꾸지 않는다. 옮기는 규칙은 slide-content.js의 changeLayout에 있다.
+async function openLayoutChange() {
+	const { id: slideId, layout: from } = currentSlide();
+	const targets = layoutChangeTargets(from);
+	const answer = await openDialog({
+		title: '어떤 레이아웃으로 바꿀까요?',
+		sheet: true,
+		body: [h('div', { class: 'layout-grid' }, targets.map(layoutChoice))],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	const choice = targets.find((candidate) => candidate.layout === answer);
+	const slide = state.deck.slides.find((candidate) => candidate.id === slideId);
+	// 고르는 사이에 서버에서 다시 읽어 그 장이 없어졌거나 다른 레이아웃이 됐으면 그만둔다.
+	if (!choice || slide?.layout !== from) {
+		return;
+	}
+	const change = changeLayout(from, slide.content, choice.layout);
+	if (change.dropped.length > 0) {
+		const confirmed = await confirmDialog({
+			title: `${choice.name} 레이아웃으로 바꿀까요?`,
+			message: droppedMessage(change.dropped),
+			okLabel: '바꾸기',
+		});
+		if (!confirmed) {
+			return;
+		}
+	}
+	let content = change.content;
+	if (change.missing.text) {
+		// 새 장을 만들 때와 같은 칸을 같은 이름으로 받는다.
+		const text = await inputDialog({
+			title: choice.name,
+			label: choice.first,
+			okLabel: change.missing.image ? '사진 고르기' : '바꾸기',
+			okIcon: change.missing.image ? 'image' : 'check',
+		});
+		if (text === null) {
+			return;
+		}
+		content = setField(content, change.missing.text, text);
+	}
+	if (change.missing.image) {
+		// 패널에서 사진을 누르면 placeImage가 그 사진을 넣어 바꾼다. 고르지 않고 닫으면 바뀌지 않는다.
+		await openImagePanel({ change: { slideId, from, layout: choice.layout, content } });
+		return;
+	}
+	applyLayoutChange({ slideId, from, layout: choice.layout, content });
+}
+
+function applyLayoutChange({ slideId, from, layout, content }) {
+	const slide = state.deck.slides.find((candidate) => candidate.id === slideId);
+	if (slide?.layout !== from) {
+		return;
+	}
+	saveContent(slide, content, layout);
+	render();
 }
 
 // ── 구성원·목차에 하나 더하기(슬라이드 위의 + 버튼) ──
@@ -475,13 +540,16 @@ async function discardImages(imageIds) {
  *
  * @param field 사진을 넣을 칸의 경로. 없으면 지금 장의 기본 칸(구성원 페이지는 사진이 없는 첫 사람)
  * @param create 새 장을 만드는 중이면 { layout, text }. 사진을 고르면 그 사진으로 슬라이드를 만든다
+ * @param change 레이아웃을 바꾸는 중이면 { slideId, from, layout, content }. 사진을 고르면 그 사진을 넣어 바꾼다
  */
-async function openImagePanel({ field = null, create = null } = {}) {
-	const slide = create ? null : currentSlide();
+async function openImagePanel({ field = null, create = null, change = null } = {}) {
+	// 새 장이나 바뀔 레이아웃에 넣을 사진을 고를 때는 지금 장의 칸(조정 버튼)을 보여 주지 않는다.
+	const slide = create || change ? null : currentSlide();
 	state.panel = {
 		slideId: slide?.id ?? null,
 		field: slide ? field ?? defaultImageField(slide.layout, slide.content) : null,
 		create,
+		change,
 	};
 	// 지난번에 보여 준 올리기 실패는 치운다.
 	state.uploads = state.uploads.filter((upload) => upload.step !== 'failed');
@@ -567,6 +635,7 @@ function panelTree() {
 		slide: panelSlide(),
 		field: state.panel.field,
 		creating: state.panel.create && layoutName(state.panel.create.layout),
+		changing: state.panel.change && layoutName(state.panel.change.layout),
 		images: state.images,
 		uploads: state.uploads,
 		failures: state.imageFailures,
@@ -598,11 +667,15 @@ function changeSlot(change) {
 	render();
 }
 
-/** 지금 패널이 가리키는 자리에 이 이미지를 넣는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만든다. */
+/** 지금 패널이 가리키는 자리에 이 이미지를 넣는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만들고, 레이아웃을 바꾸는 중이면 그 사진을 넣어 바꾼다. */
 function placeImage(imageId) {
-	const { create, field } = state.panel;
+	const { create, change, field } = state.panel;
 	if (create) {
 		addSlide(create.layout, newContent(create.layout, create.text, { imageId }));
+		return;
+	}
+	if (change) {
+		applyLayoutChange({ ...change, content: setImage(change.content, 'image', { imageId }) });
 		return;
 	}
 	const slide = panelSlide();
@@ -672,9 +745,9 @@ const panelActions = {
 	},
 };
 
-// 패널이 사진을 넣을 자리를 가리키고 있는가(새 장을 만드는 중이거나, 지금 장에 이미지 칸이 있다).
+// 패널이 사진을 넣을 자리를 가리키고 있는가(새 장을 만드는 중이거나, 레이아웃을 바꾸는 중이거나, 지금 장에 이미지 칸이 있다).
 function hasImageTarget() {
-	return state.panel !== null && (state.panel.create !== null || state.panel.field !== null);
+	return state.panel !== null && (state.panel.create !== null || state.panel.change !== null || state.panel.field !== null);
 }
 
 // ── 무료 소재(Pixabay): 검색 → 크게 보기 → 넣기 ──
@@ -1161,7 +1234,7 @@ function view({ status, deck, index, view: screen, movingId }) {
 			? overview(deck, index, movingId)
 			: h('main', { class: 'stage' }, [
 				h('div', { class: 'stage__slide' }, [slideTree(slide, drawing({ editable: true }))]),
-				h('p', { class: 'stage__caption' }, [`${index + 1} / ${deck.slides.length} · ${layoutName(slide.layout)}`]),
+				stageCaption(slide, index, deck.slides.length),
 			]),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
 		h('nav', { class: 'bottombar' }, [
@@ -1171,6 +1244,18 @@ function view({ status, deck, index, view: screen, movingId }) {
 			button({ icon: 'play', label: '재생', onclick: play }),
 		]),
 	]);
+}
+
+// 슬라이드 아래 줄: 몇 번째 장인지와 레이아웃 이름. 바꿀 수 있는 레이아웃(강조 4종)이면 이름이 [레이아웃 바꾸기] 버튼이다.
+function stageCaption(slide, index, count) {
+	const name = layoutName(slide.layout);
+	const changeable = layoutChangeTargets(slide.layout).length > 0;
+	return h('p', { class: 'stage__caption' }, changeable
+		? [
+			`${index + 1} / ${count}`,
+			button({ icon: 'layout', label: name, title: '레이아웃 바꾸기', 'aria-label': `${name}, 레이아웃 바꾸기`, onclick: openLayoutChange }),
+		]
+		: [`${index + 1} / ${count} · ${name}`]);
 }
 
 // 전체보기: 2열 격자. 썸네일도 같은 그리기 모듈로 그린다.
