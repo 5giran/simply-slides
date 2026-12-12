@@ -203,6 +203,14 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
   - Dockerfile만 읽으면 CI가 `build` 단계를 건너뛰는 것이 보이지 않는다. Dockerfile과 ci.yml 양쪽 주석에 적었다. 단계 이름(`build`)이나 jar 경로를 바꾸면 두 파일을 함께 바꿔야 한다.
   - 로컬 이미지는 소스에서 빌드하고 CI 이미지는 테스트한 jar로 만든다. 만드는 길이 둘이다.
 
+### 운영의 모든 화면에서 콘솔에 CSP 오류가 찍혔다
+- 문제: 운영의 화면을 브라우저로 열면 콘솔에 `https://static.cloudflareinsights.com/beacon.min.js`가 `script-src 'self'`에 막혔다는 오류가 화면마다 하나씩 찍혔다. 기능은 정상이었다.
+- 원인: Cloudflare는 무료 요금제에서 방문 통계(Web Analytics)를 자동으로 켜고, 프록시를 거치는 HTML 응답에 통계용 스크립트를 끼워 넣는다. 저장소의 HTML에는 이 스크립트가 없다. 브라우저의 요청에만 넣어서, `curl`로 받은 HTML에도 없었다(`User-Agent`와 `Accept`를 브라우저처럼 보내야 보인다).
+- 해결: Cloudflare 대시보드에서 껐다(Web Analytics → Manage site → Disable). 방문 통계를 쓰지 않는다. 끈 직후에는 계속 들어왔고 몇 분 안에 멈췄다.
+- 고려한 대안: CSP의 `script-src`에 이 스크립트를 허용하는 것. 쓰지 않는 스크립트 때문에 허용 목록을 넓히지 않았다. 편집 토큰이 브라우저에 있어서 바깥 스크립트는 하나도 두지 않는다(아래 "보안 헤더").
+- CSP는 의도대로 동작했다. 우리가 넣지 않은 스크립트가 중간에서 끼어들었고, 실행되지 않았다.
+- 로컬과 테스트에는 CDN이 없어서 운영에서만 드러났다. 배포한 뒤 운영 화면을 브라우저로 열어 콘솔을 보다가 찾았다.
+
 ## 설계 결정
 
 ### WebP 인코딩: scrimage-webp
