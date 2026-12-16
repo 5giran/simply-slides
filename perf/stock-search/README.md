@@ -14,6 +14,13 @@ docker compose -f compose.yaml -f perf/stock-search/compose.perf.yaml up -d --bu
 python3 perf/stock-search/load.py                                       # 파이썬 표준 라이브러리만 쓴다
 ```
 
+같은 검색어가 한꺼번에 몰릴 때(계획 7번의 확장, 동시 요청 합치기)는 `burst.py`로 잰다. 스레드 N개가 모두 준비된 뒤 함께 출발해 같은 검색어를 보내고, 가짜 Pixabay가 받은 호출 수와 응답 시간을 적는다. 다른 검색어로 예열한 뒤 5번 재고, 매번 Redis를 비운다.
+
+```bash
+python3 perf/stock-search/burst.py --concurrency 50
+python3 perf/stock-search/burst.py --concurrency 10
+```
+
 - k6 대신 파이썬 스크립트를 썼다. 사용자 30명이 1초에 한 번씩 보내는 부하라서 스레드 30개로 충분하고, 다른 측정 도구(`perf/image-load`, `perf/pdf-load`)와 같은 방식이라 설치할 것이 없다.
 - compose 프로젝트 이름이나 포트를 바꿔 띄웠으면 `--project`, `--base`, `--fake`로 알려 준다(가짜 Pixabay의 호스트 포트는 `FAKE_PIXABAY_PORT`, 기본 8089).
 - "개선 전"은 캐시를 넣기 직전 커밋에서, "개선 후"는 캐시를 넣은 커밋에서 같은 명령으로 쟀다.
