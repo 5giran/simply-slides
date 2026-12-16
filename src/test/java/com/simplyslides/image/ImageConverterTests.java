@@ -76,7 +76,8 @@ class ImageConverterTests {
 	private static ImageConverter converterWithBudget(DataSize decodeBudget) {
 		return new ImageConverter(new ImageProperties("http://localhost", DataSize.ofMegabytes(20), 300,
 				Duration.ofMinutes(5), 80, 50_000_000, decodeBudget, Duration.ofHours(1),
-				new ImageProperties.Processing(2, 50, Duration.ofSeconds(30), Duration.ofSeconds(5))));
+				new ImageProperties.Processing(2, 50, Duration.ofSeconds(30), Duration.ofSeconds(5)),
+				new ImageProperties.Cleanup(Duration.ofHours(1), Duration.ofMinutes(10), 500)));
 	}
 
 	// JPEG 시작 표시(FF D8) 바로 뒤에 "방향" 값 하나만 든 EXIF 조각을 끼워 넣는다.

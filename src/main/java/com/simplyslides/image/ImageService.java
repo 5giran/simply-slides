@@ -1,9 +1,11 @@
 package com.simplyslides.image;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +14,7 @@ import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
 import com.simplyslides.deck.DeckVersionUpdater;
 import com.simplyslides.image.ImageStorage.UploadUrl;
+import com.simplyslides.slide.ImageSlot;
 import com.simplyslides.slide.SlideContents;
 import com.simplyslides.slide.SlideRepository;
 import com.simplyslides.stock.StockDownloadException;
@@ -19,7 +22,7 @@ import com.simplyslides.stock.StockOriginal;
 import com.simplyslides.stock.StockPhotoService;
 
 /**
- * 업로드 URL 발급, 완료 알림, Pixabay에서 가져오기, 이미지 조회, 삭제.
+ * 업로드 URL 발급, 완료 알림, Pixabay에서 가져오기, 이미지 조회, 삭제(사용자의 삭제와 예약 정리).
  * 업로드한 파일의 바이트는 이 서버를 거치지 않는다. 브라우저가 presigned URL로 저장소에 바로 올리고, 서버는 올라왔는지만 확인한다.
  * Pixabay 사진만 서버가 내려받는다(처리 스레드에서). 받은 뒤의 처리는 업로드와 같다.
  */
@@ -166,7 +169,7 @@ public class ImageService {
 		if (!deckImages.existsByIdAndDeckId(imageId, deckId)) {
 			throw new ApiException(ErrorCode.NOT_FOUND, "이미지를 찾을 수 없습니다.");
 		}
-		if (usedBySlide(deckId, imageId)) {
+		if (usedBySlides(deckId).contains(imageId)) {
 			throw new ApiException(ErrorCode.IMAGE_IN_USE, "슬라이드가 쓰고 있는 이미지입니다. 슬라이드에서 뺀 뒤 지워 주세요.");
 		}
 		if (deckImages.deleteUnlessProcessing(imageId, deckId) == 0) {
@@ -176,15 +179,43 @@ public class ImageService {
 	}
 
 	/**
+	 * 예약 정리(ImageCleanupJob)가 부른다. 덱 하나의 후보 중 슬라이드가 쓰지 않는 것을 지우고, 지운 행 수를 돌려준다.
+	 * 후보는 status 상태가 된 지 오래된(before보다 앞선) 이 덱의 이미지다.
+	 *
+	 * 사용자의 삭제(delete)와 순서는 같고, 첫 단계만 다르다.
+	 * 1) 덱 행 잠금. 버전은 올리지 않는다. 사용자가 시킨 일이 아니라서, 올리면 편집 중인 사용자의 다음 저장이 412가 된다.
+	 *    잠금은 필요하다. 슬라이드 저장은 이미지가 이 덱의 것인지만 보므로 FAILED인 이미지도 넣을 수 있다.
+	 *    잠그지 않으면 2)와 3) 사이에 그 저장이 끼어들어, 슬라이드가 없는 이미지를 가리키게 된다.
+	 * 2) 슬라이드가 쓰는 이미지는 후보에서 뺀다.
+	 * 3) 지금도 조건에 맞는 것만 삭제. 후보를 읽은 뒤에 완료 알림이 와서 처리로 넘어간 이미지는 남는다.
+	 * 잠금을 먼저 잡고 읽으므로 2)는 앞서 끝난 저장을 본다. 뒤에 오는 저장은 3)이 커밋된 뒤에 검사해서 없는 이미지로 거절된다(400).
+	 */
+	@Transactional
+	public int removeStale(long deckId, Collection<Long> candidateIds, ImageStatus status, Instant before) {
+		if (!deckVersionUpdater.lock(deckId)) {
+			// 덱이 그 사이 지워졌다. 덱 이미지는 덱과 함께 지워졌다(FK의 ON DELETE CASCADE).
+			return 0;
+		}
+		Set<Long> used = usedBySlides(deckId);
+		List<Long> unused = candidateIds.stream().filter(id -> !used.contains(id)).toList();
+		if (unused.isEmpty()) {
+			return 0;
+		}
+		return deckImages.deleteStale(deckId, unused, status, before);
+	}
+
+	/**
 	 * 이 덱의 슬라이드를 쿼리 한 번으로 읽어 내용(JSON)의 이미지 칸을 본다.
 	 * JSON 안을 SQL로 검색하지 않는다. 칸의 위치가 레이아웃마다 달라서(구성원은 목록 안) 조건이 레이아웃 수만큼 늘고 인덱스도 타지 않는다.
 	 * 덱당 슬라이드 수에 상한(100장)이 있어 읽는 양이 묶여 있다.
 	 */
-	private boolean usedBySlide(long deckId, long imageId) {
+	private Set<Long> usedBySlides(long deckId) {
 		return slides.findByDeckIdOrderByPosition(deckId)
 			.stream()
 			.flatMap(slide -> SlideContents.fromJson(slide.getLayout(), slide.getContent()).imageSlots().stream())
-			.anyMatch(slot -> Objects.equals(slot.imageId(), imageId));
+			.map(ImageSlot::imageId)
+			.filter(Objects::nonNull)
+			.collect(Collectors.toSet());
 	}
 
 	// 이미지 수는 세고 나서 넣으므로, 동시에 여러 요청이 오면 상한을 몇 장 넘을 수 있다(IP별 요청 횟수 제한이 그 폭을 묶는다).
