@@ -2,6 +2,11 @@ package com.simplyslides.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Duration;
 
@@ -26,7 +31,8 @@ import com.simplyslides.support.DeckApi.TestDeck;
  * 여기서는 예약을 켜고 간격만 짧게 줄여서, 아무도 부르지 않아도 지워지는지 본다.
  */
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = { "app.scheduling.enabled=true", "app.image.cleanup.interval=200ms" })
+@SpringBootTest(properties = { "app.scheduling.enabled=true", "app.image.cleanup.interval=200ms",
+		"management.endpoints.web.exposure.include=scheduledtasks" })
 @AutoConfigureMockMvc
 class ImageCleanupScheduleTests {
 
@@ -51,6 +57,23 @@ class ImageCleanupScheduleTests {
 
 		assertThat(jdbcTemplate.queryForObject("SELECT id FROM deck_image WHERE deck_id = ?", Long.class, deck.id()))
 			.isEqualTo(recent);
+	}
+
+	// 정리는 지운 것이 있을 때만 로그를 남긴다. 운영에서 "돌고 있나"는 관리 포트의 scheduledtasks로 본다.
+	@Test
+	void 운영에서_scheduledtasks로_정리의_마지막_실행_시각과_결과를_볼_수_있다() throws Exception {
+		ResourcePropertySource prod = new ResourcePropertySource(new ClassPathResource("application-prod.properties"));
+		assertThat(String.valueOf(prod.getProperty("management.endpoints.web.exposure.include")).split(","))
+			.contains("scheduledtasks");
+
+		String cleanupJob = "$.fixedDelay[?(@.runnable.target == '" + ImageCleanupJob.class.getName() + ".run')]";
+		await().atMost(Duration.ofSeconds(10))
+			.pollInterval(Duration.ofMillis(100))
+			.untilAsserted(() -> mockMvc.perform(get("/actuator/scheduledtasks"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath(cleanupJob + ".interval").value(hasItem(200)))
+				.andExpect(jsonPath(cleanupJob + ".lastExecution.time").value(hasSize(1)))
+				.andExpect(jsonPath(cleanupJob + ".lastExecution.status").value(hasItem("SUCCESS"))));
 	}
 
 	// Spring을 띄우지 않고 확인한다. 테스트 설정이 덮어쓰기 전의, 운영에 나가는 파일을 읽는다.

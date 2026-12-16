@@ -461,6 +461,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
   - `DELETE` 문장에 "이 상태가 된 지 오래됐다"는 조건을 다시 담는다. 후보를 읽은 뒤에 완료 알림이 와서 PROCESSING이 된 이미지는 지워지지 않는다(사용자 삭제의 `status <> 'PROCESSING'`과 같은 방법이다).
   - 지우는 것은 덱 이미지 행뿐이다. 저장소를 부르지 않는다. 올리다 만 임시 파일(`uploads/`)은 버킷의 수명 주기 규칙이 1일 뒤 지운다. 그래서 이 작업에는 기다리는 바깥 호출이 없다.
 - 예약: `@Scheduled(fixedDelay)`라서 앞 실행이 끝난 뒤부터 10분을 센다(겹쳐 돌지 않는다). 예약 스레드 하나에서 돌고 요청 스레드나 이미지 처리 스레드를 쓰지 않는다. 서버가 한 대라 분산 잠금은 두지 않았다. 여러 대가 되어 겹쳐 돌아도 지우는 조건이 `DELETE` 문장에 있어 결과는 같다.
+  - 운영에서 도는지는 관리 포트의 `/actuator/scheduledtasks`로 본다(`docker compose exec app curl -s localhost:8081/actuator/scheduledtasks`). 작업마다 간격, 마지막 실행 시각과 결과(SUCCESS/ERROR, 예외)가 나온다. 로그는 지운 것이 있을 때만 남아서, 로그만으로는 "돌았는데 지울 게 없었다"와 "돌지 않는다"를 구분할 수 없다. 덱 하나의 실패는 작업 안에서 잡으므로 여기서는 성공으로 보이고, 그쪽은 warn 로그로 본다.
   - 테스트 설정은 예약을 끈다(`app.scheduling.enabled=false`). 예약이 테스트 도중에 끼어들면 결과가 타이밍에 따라 달라진다. 대신 "직접 부르면 통과하는데 운영에서는 한 번도 돌지 않는" 실수를 막으려고, 예약을 켜고 간격을 0.2초로 줄여 아무도 부르지 않아도 지워지는지 보는 테스트를 따로 뒀다([ImageCleanupScheduleTests](src/test/java/com/simplyslides/image/ImageCleanupScheduleTests.java)).
 - 감수한 것
   - 정리가 도는 동안 그 덱의 저장은 덱 행 잠금을 잠깐 기다린다.
@@ -955,7 +956,7 @@ Java에는 표준 WebP 인코더가 없어서 후보를 비교했다. 모두 Jav
 - HTTP→HTTPS 전환은 Cloudflare("Always Use HTTPS")가 한다. 원본은 80번을 열지 않는다.
 
 ### actuator는 관리 포트로 분리한다
-- 운영 프로필(`prod`)에서 actuator는 8081에만 있고 health와 metrics를 연다. nginx는 `/actuator/health`만 8081로 넘기고 나머지 `/actuator`는 404로 끝낸다. metrics는 서버 안에서만 본다(`docker compose exec app curl localhost:8081/actuator/metrics`).
+- 운영 프로필(`prod`)에서 actuator는 8081에만 있고 health, metrics, scheduledtasks를 연다. nginx는 `/actuator/health`만 8081로 넘기고 나머지 `/actuator`는 404로 끝낸다. metrics와 scheduledtasks는 서버 안에서만 본다(`docker compose exec app curl localhost:8081/actuator/metrics`).
 - 왜: nginx 경로 규칙만으로 막으면 `/x/..;/actuator/metrics`처럼 nginx와 Tomcat이 경로를 다르게 해석하는 요청이 규칙을 빠져나갈 수 있다. 8080에 actuator가 아예 없으면 어떤 경로로도 닿지 않는다.
 - 확인: [NginxProxyTests](src/test/java/com/simplyslides/deploy/NginxProxyTests.java)가 운영 nginx 설정 파일을 그대로 nginx 컨테이너에 넣고 `prod` 프로필로 뜬 앱 앞에 세운다(운영과 다른 점은 TLS 없는 서버 블록 하나). health 200, metrics 404(앱 안에서는 200), 경로 우회 5가지가 200이 아님, 위조한 `CF-Connecting-IP`·`X-Forwarded-For` 무시, 1MB 초과 413, 버전 숨김을 확인한다.
 
