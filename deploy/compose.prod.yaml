@@ -3,7 +3,7 @@
 # 실제로는 deploy/server/deploy.sh가 이 명령을 부른다(IMAGE_TAG에 커밋 SHA를 넣는다).
 #
 # 메모리 배분(서버 3.8GB, 스왑 2GB): app 1g + MySQL 768m + Redis 128m + Gotenberg 1g + Nginx 64m ≈ 2.9GB.
-# 나머지 약 0.8GB는 OS, Docker, 백업 작업 몫이다. 근거는 README "메모리 상한".
+# 나머지 약 0.8GB는 OS, Docker, 백업 작업 몫이다. 근거는 docs/decisions/infra.md "메모리 상한은 컨테이너별로 건다".
 #
 # 바깥에 여는 포트는 nginx의 443 하나다. Docker가 연 포트는 ufw 같은 호스트 방화벽을 우회하므로,
 # 포트를 열지 않는 것이 1차 방어이고 Lightsail 방화벽(호스트 밖)이 2차 방어다.

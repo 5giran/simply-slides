@@ -27,7 +27,7 @@ import com.simplyslides.support.DeckApi.TestDeck;
 
 /**
  * Issue #13 완료 조건: 보안 헤더 (docs/acceptance.md 8절).
- * 화면이 이 정책 아래에서 실제로 동작하는지(막히는 것이 없는지)는 브라우저로 확인한다(README "손으로 확인한 것").
+ * 화면이 이 정책 아래에서 실제로 동작하는지(막히는 것이 없는지)는 브라우저로 확인한다(docs/verification.md).
  * 화면 파일에 인라인 스크립트·스타일과 외부 주소가 없다는 것은 StaticPagesTests가 확인한다.
  */
 @Import(TestcontainersConfiguration.class)

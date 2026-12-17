@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * - 담는 것은 Pixabay 응답 원문이 아니라 우리가 쓰는 칸뿐이다(API 키 없음).
  * - 결과가 0장인 검색도 담는다. 실패는 담지 않는다(담으면 Pixabay가 살아난 뒤에도 24시간 동안 "안 됨"이다).
  * - 읽기에 실패하면(Redis에 닿지 못함) "캐시에 없음"으로 넘기지 않고 예외를 던진다.
- *   캐시 없이 요청마다 Pixabay를 부르면 한도가 금방 바닥나기 때문이다(README "무료 소재: 캐시가 한도를 지킨다").
+ *   캐시 없이 요청마다 Pixabay를 부르면 한도가 금방 바닥나기 때문이다(docs/decisions/stock.md "무료 소재 검색: 남의 서버를 부르는 일에 상한을 둔다").
  * - "Pixabay가 한도 초과를 알렸으니 잠시 부르지 않는다"는 표시도 여기에 둔다.
  */
 @Component

@@ -21,7 +21,7 @@ import com.simplyslides.deck.DeckRepository;
  * 요청이 컨트롤러에 닿기 전에 지나가는 Security 필터 묶음.
  * 편집 API(/api/deck 아래)와 소재 검색(/api/stock-photos)만 편집 토큰을 요구하고 나머지는 허용한다.
  * 모든 응답에 보안 헤더(Referrer-Policy, Content-Security-Policy)를 붙인다.
- * Actuator는 여기서 다루지 않는다. 관리 포트로 분리했고 바깥에는 nginx가 health만 연다(README "actuator는 관리 포트로 분리한다").
+ * Actuator는 여기서 다루지 않는다. 관리 포트로 분리했고 바깥에는 nginx가 health만 연다(docs/decisions/infra.md "actuator는 관리 포트로 분리한다").
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {

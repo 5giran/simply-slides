@@ -28,7 +28,7 @@ public class TestcontainersConfiguration {
 
 	public static final String PUBLIC_BUCKET = "images";
 
-	// MinIO 공식 이미지(minio/minio)는 Docker Hub와 quay에서 내려갔다. README "호환성 문제" 참고.
+	// MinIO 공식 이미지(minio/minio)는 Docker Hub와 quay에서 내려갔다. docs/troubleshooting.md "호환성 문제와 해결" 참고.
 	// Chainguard 이미지는 무료 태그가 latest뿐이라 다이제스트로 고정한다(RELEASE.2026-11-23T00-10-37Z).
 	private static final String MINIO_IMAGE = "cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4";
 

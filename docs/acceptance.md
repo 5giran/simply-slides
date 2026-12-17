@@ -257,4 +257,4 @@
 - 【수동】 앱이 기록한 클라이언트 IP가 접속한 기기의 실제 IP다(Cloudflare 주소가 아니다). Cloudflare를 거치지 않고 `CF-Connecting-IP`를 보낸 값은 쓰지 않는다.
 - 【수동】 MySQL·Redis·Gotenberg 포트는 서버 밖에서 접속되지 않는다.
 - 【수동】 매일 MySQL 덤프가 R2의 백업 전용 버킷에 올라가고, 보관 기간이 지난 백업은 자동으로 지워진다.
-- 【수동】 새 서버에서 README 절차대로 백업을 복구하면 기존 덱을 편집·공유 링크로 다시 열 수 있다. 걸린 시간을 README에 기록한다.
+- 【수동】 새 서버에서 [operations.md](operations.md)의 절차대로 백업을 복구하면 기존 덱을 편집·공유 링크로 다시 열 수 있다. 걸린 시간을 operations.md에 기록한다.

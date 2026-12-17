@@ -97,7 +97,7 @@ class ImageConverter {
 
 	/**
 	 * 픽셀로 푼다. 결과가 디코딩 예산(기본 64MB)을 넘지 않게 한다.
-	 * 픽셀 수 상한(5,000만)만으로는 부족하다. 48MP JPEG 한 장을 통째로 풀면 144MB이고, 두 장을 동시에 풀면 힙 512MB가 모자란다(README "성능 측정 3").
+	 * 픽셀 수 상한(5,000만)만으로는 부족하다. 48MP JPEG 한 장을 통째로 풀면 144MB이고, 두 장을 동시에 풀면 힙 512MB가 모자란다(docs/performance.md 3번).
 	 */
 	private ImmutableImage decode(ImageFormat format, byte[] original, ImageHeader.Size size) {
 		try {
@@ -170,7 +170,7 @@ class ImageConverter {
 		return converted;
 	}
 
-	// cwebp를 외부 프로세스로 실행한다(README "WebP 인코딩"). 스레드가 인터럽트되면 프로세스를 끝내고 IOException을 던진다.
+	// cwebp를 외부 프로세스로 실행한다(docs/decisions/image.md "WebP 인코딩"). 스레드가 인터럽트되면 프로세스를 끝내고 IOException을 던진다.
 	private byte[] encode(ImmutableImage image) {
 		try {
 			return image.bytes(webpWriter);

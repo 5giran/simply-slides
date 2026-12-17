@@ -1,0 +1,75 @@
+# 문제와 해결
+
+## 호환성 문제와 해결
+
+### MinIO 공식 Docker 이미지를 받을 수 없다
+- 문제: `minio/minio`가 Docker Hub와 quay.io에서 모두 내려가 있다(2026-12-01 확인, `docker manifest inspect` 실패). Testcontainers `MinIOContainer`의 기본 이미지도 같은 이름이라 그대로는 뜨지 않는다.
+- 해결: Chainguard가 빌드하는 `cgr.dev/chainguard/minio`로 바꾸고, `asCompatibleSubstituteFor("minio/minio")`로 `MinIOContainer`에 넘긴다.
+- 무료로 받을 수 있는 태그가 `latest`뿐이라 태그 대신 다이제스트로 고정했다. 버전을 올릴 때는 [TestcontainersConfiguration](../src/test/java/com/simplyslides/TestcontainersConfiguration.java)의 다이제스트를 바꾼다.
+- 고려한 대안: 커뮤니티 포크 이미지(`pgsty/minio`)는 태그로 고정할 수 있지만 배포처를 믿을 근거가 약하다. 마지막 공식 릴리스의 미러(`coollabsio/minio`)는 1년 넘게 갱신되지 않았다.
+- 운영 스토리지는 Cloudflare R2라서 이 이미지는 테스트와 로컬 실행에만 쓴다.
+
+### Gotenberg의 크롬이 `http://app:8080`을 열지 못했다
+- 문제: 로컬 compose에서 PDF가 60초 뒤 시간 초과로 실패했다. Gotenberg 로그에는 우리가 넘긴 `http://app:8080/print`가 아니라 `https://app:8080/print`가 허용 목록에 막혔다고 찍혀 있었다.
+- 원인: `.app`은 크롬에 "항상 HTTPS로만 여는" 최상위 도메인으로 들어 있다(HSTS preload). compose의 서비스 이름 `app`이 그 도메인으로 읽혀서 크롬이 주소를 https로 바꿨고, 앱은 TLS를 받지 않는다.
+- 해결: 앱 컨테이너에 네트워크 별칭 `slides-app`을 주고 크롬에는 그 이름을 넘긴다([compose.yaml](../compose.yaml)). 서비스 이름은 nginx와 배포 스크립트가 쓰고 있어 그대로 두었다.
+- 테스트에서는 드러나지 않았다. Testcontainers에서는 크롬이 `host.testcontainers.internal`이라는 다른 이름으로 앱을 연다. 운영 compose도 같은 서비스 이름을 쓰므로, 로컬 compose로 한 번 띄워 보지 않았다면 배포한 뒤에 만났을 문제다.
+
+### Gotenberg 기본값 두 가지
+- 요청 시간 상한(`API_TIMEOUT`)의 기본값이 30초다. 앱의 렌더링 상한 60초보다 짧아서 그대로 두면 Gotenberg가 먼저 끊는다. 65초로 올려 끊는 쪽이 앱이 되게 했다.
+- 크롬은 화면을 열 때 `/favicon.ico`를 스스로 요청한다. 404가 나면 "리소스가 실패하면 PDF를 만들지 않는다"는 조건에 걸려 멀쩡한 화면도 409가 된다. 인쇄 화면에 아이콘 주소를 적어 두었다([print.html](../src/main/resources/static/print.html)).
+
+### 문제는 아니었지만 달라진 것
+- Spring Boot 4는 스타터 이름이 바뀌었다(`spring-boot-starter-webmvc`, `spring-boot-starter-flyway`, 기능별 `*-test` 스타터). 직접 쓰지 않고 start.spring.io가 만든 목록을 그대로 썼다.
+- Testcontainers 2.x는 모듈 이름과 패키지가 바뀌었다(`org.testcontainers:testcontainers-mysql`, `org.testcontainers.mysql.MySQLContainer`).
+- Gotenberg는 메이저 버전이 9다. `/health`와 `/forms/chromium/convert/html` 경로는 그대로 동작한다.
+- Spring Framework 7의 `ProblemDetail`은 `type`을 따로 정하지 않으면 JSON에서 생략한다(RFC 9457: 없으면 `about:blank`). [api.md](api.md) 예시를 실제 응답에 맞췄다.
+- Java 25에서 테스트를 돌리면 Mockito(byte-buddy)가 에이전트를 동적으로 붙인다는 JVM 경고가 나온다. 동작에는 영향이 없어 그대로 두었다.
+
+## 배포·운영 중 겪은 문제
+
+### 새 AWS 계정에서 서울 리전을 쓸 수 없었다
+- 문제: 새 계정은 가입 주소 국가 기준으로 리전 하나만 허용되어 서울에 Lightsail 인스턴스를 만들 수 없었다.
+- 해결: 조직의 고급 기능을 활성화하고, 관리 계정의 리전 제한 SCP(`RegionFloor`)에 서울(`ap-northeast-2`)을 추가한 뒤, 콘솔에 표시할 리전 설정까지 바꿨다.
+
+### 배포 뒤 nginx가 설정 파일을 찾지 못했다
+- 문제: 배포 스크립트를 로컬에서 시험할 때, 되돌리기 단계에서 `nginx -s reload`가 `/etc/nginx/nginx.conf`를 열지 못하고 실패했다.
+- 원인: nginx 설정을 파일 하나씩 bind mount했다. `git checkout`은 파일을 고쳐 쓰지 않고 지운 뒤 새로 만들어서, 컨테이너는 지워진 옛 파일(inode)을 계속 가리켰다.
+- 해결: 설정 폴더(`deploy/nginx`)를 통째로 연결하고 `nginx -c`로 그 안의 파일을 읽게 했다. 폴더 연결은 안의 파일이 바뀌어도 새 파일을 본다. 배포 때 `nginx -t`로 검사한 뒤 reload한다.
+
+### 앱 접근 로그에 nginx 주소가 찍혔다
+- 문제: 앱은 `X-Forwarded-For`로 클라이언트 IP를 복원했는데(`getRemoteAddr()`가 실제 IP), Tomcat 접근 로그의 `%a`는 nginx 주소였다.
+- 해결: `server.tomcat.accesslog.request-attributes-enabled=true`. 이 값이 꺼져 있으면 접근 로그는 `RemoteIpValve`가 바꾼 값이 아니라 연결 주소를 쓴다.
+- 같이 겪은 것: 관리 포트의 접근 로그는 파일 이름 앞에 `management_`를 붙여 `/dev/management_stdout`을 열려다 실패했다. Spring Boot 4에서 이 설정 이름은 `management.server.tomcat.accesslog.prefix`다(3.x의 `management.server.accesslog.prefix`는 적용되지 않았다).
+
+### 작업 장소가 바뀌면 SSH가 막혔다
+- 문제: 22번을 관리자 IP 하나에만 열었다. 작업 장소(와이파이)를 옮기자 공인 IP가 바뀌어 SSH 접속이 시간 초과로 끊겼다. 사이트는 정상이었다.
+- 해결: 22번을 모든 IP에 열고 키 로그인만 받는다. 고려한 대안은 장소를 옮길 때마다 방화벽 규칙을 바꾸는 것(매번 AWS 로그인이 필요하다), Tailscale 같은 사설망으로만 SSH를 받는 것(22번이 인터넷에 보이지 않아 더 안전하지만 계정과 구성 요소가 하나씩 늘어난다)이었다. 서버 한 대 규모에서는 키 로그인과 자동 보안 업데이트로 충분하다고 봤다.
+- 감수한 것: 로그인 시도 봇이 로그에 쌓인다. OpenSSH에 원격 취약점이 나오면 패치가 깔리기 전까지 노출된다.
+
+### 운영에서만 슬라이드 수정이 412로 실패했다
+- 문제: 운영에서 슬라이드 추가·수정이 모두 412 `VERSION_CONFLICT`로 실패했다. 로컬 compose와 테스트에서는 되던 요청이다.
+- 원인: Cloudflare가 응답을 압축(brotli)하면서 `ETag: "3"`을 약한 ETag `W/"3"`으로 바꿨다. 화면은 받은 값을 그대로 `If-Match`로 돌려보내는데, 서버는 `"3"` 모양만 읽어서 버전이 다르다고 답했다. 운영에 같은 요청을 직접 보내 `W/`가 붙으면 412, 떼면 201인 것을 확인했다.
+- 해결: 서버가 `If-Match`의 `W/`를 떼고 읽는다([DeckETag](../src/main/java/com/simplyslides/deck/DeckETag.java)). HTTP 표준에서 `If-Match`는 약한 ETag를 불일치로 보지만, 이 값은 내용을 비교하는 값이 아니라 서버가 준 버전 번호이고 약한 표시는 중간 서버가 붙인 것이라 숫자가 같으면 받는다.
+- 로컬과 테스트에는 CDN이 없어서 운영에서만 드러났다.
+
+### main의 이미지 빌드가 Maven Central의 429로 실패했다
+- 문제: `main`에 머지한 뒤 `image` job이 실패해 배포가 되지 않았다. 테스트(`build` job)는 통과했다. Docker 안의 Gradle이 플러그인과 의존성을 받다가 Maven Central에서 429(Too Many Requests)를 받았다. 다시 실행한 것까지 18분 동안 네 번이 모두 429였고, 같은 주소를 러너 밖에서 받으면 200이었다.
+- 원인: 코드를 두 번 빌드하고 있었다. `build` job이 테스트하며 만든 jar는 버리고, `image` job이 Docker 안에서 처음부터 다시 빌드했다. `build` job은 받은 의존성을 GitHub 캐시에 두지만, Docker 안의 Gradle은 캐시 마운트(`--mount=type=cache`)에 두었다. 러너는 실행마다 새로 떠서 마운트가 늘 비어 있고, `cache-to: type=gha`가 저장하는 것은 레이어이지 캐시 마운트의 내용이 아니다. 그래서 이미지 빌드마다 Gradle 배포판과 의존성을 전부 새로 받았다. 성공한 이전 실행의 로그에도 매번 `Downloading gradle-9.9.3-bin.zip`이 있다.
+- 해결: 한 번만 빌드한다. `build` job이 테스트한 jar를 아티팩트로 올리고, `image` job은 그 jar가 든 폴더로 Dockerfile의 `build` 단계를 대신한다([ci.yml](../.github/workflows/ci.yml)의 `build-contexts`). 이미지 빌드는 Gradle을 실행하지 않아 Maven Central에 가지 않고, 테스트한 바로 그 jar가 배포된다. Dockerfile의 명령은 그대로라 로컬에서는 전처럼 소스에서 빌드한다.
+- 먼저 해 본 것: 의존성 받기를 Docker 레이어로 나눠 레이어 캐시에 실리게 했다. 두 가지가 부족했다.
+  - 한 번은 전부 받는 데 성공해야 캐시가 생기는데, 막혀 있는 동안에는 그 한 번이 되지 않는다.
+  - 이를 위해 `build.gradle.kts`에 태스크를 추가하자 `build` job의 Gradle 캐시까지 빗나갔다. 캐시 키가 빌드 파일의 해시이고 정확히 같을 때만 복원한다. `build` job도 전부 새로 받다가 429로 실패했다.
+- 확인(로컬): CI와 같은 인자(`--platform linux/amd64,linux/arm64 --build-context build=<jar 폴더>`)로 이미지를 만들었다. `build` 단계(JDK 이미지, Gradle)는 실행되지 않고 두 아키텍처 모두 jar만 복사되어 6초에 끝났다(실행 단계의 레이어는 캐시에 있었다).
+- 감수한 것
+  - 빌드 파일을 바꾸는 PR에서는 `build` job이 의존성을 전부 새로 받는다. 그때 Maven Central이 막혀 있으면 실패한다.
+  - Dockerfile만 읽으면 CI가 `build` 단계를 건너뛰는 것이 보이지 않는다. Dockerfile과 ci.yml 양쪽 주석에 적었다. 단계 이름(`build`)이나 jar 경로를 바꾸면 두 파일을 함께 바꿔야 한다.
+  - 로컬 이미지는 소스에서 빌드하고 CI 이미지는 테스트한 jar로 만든다. 만드는 길이 둘이다.
+
+### 운영의 모든 화면에서 콘솔에 CSP 오류가 찍혔다
+- 문제: 운영의 화면을 브라우저로 열면 콘솔에 `https://static.cloudflareinsights.com/beacon.min.js`가 `script-src 'self'`에 막혔다는 오류가 화면마다 하나씩 찍혔다. 기능은 정상이었다.
+- 원인: Cloudflare는 무료 요금제에서 방문 통계(Web Analytics)를 자동으로 켜고, 프록시를 거치는 HTML 응답에 통계용 스크립트를 끼워 넣는다. 저장소의 HTML에는 이 스크립트가 없다. 브라우저의 요청에만 넣어서, `curl`로 받은 HTML에도 없었다(`User-Agent`와 `Accept`를 브라우저처럼 보내야 보인다).
+- 해결: Cloudflare 대시보드에서 껐다(Web Analytics → Manage site → Disable). 방문 통계를 쓰지 않는다. 끈 직후에는 계속 들어왔고 몇 분 안에 멈췄다.
+- 고려한 대안: CSP의 `script-src`에 이 스크립트를 허용하는 것. 쓰지 않는 스크립트 때문에 허용 목록을 넓히지 않았다. 편집 토큰이 브라우저에 있어서 바깥 스크립트는 하나도 두지 않는다([보안 헤더](decisions/security.md#보안-헤더-referrer-policy와-content-security-policy-13)).
+- CSP는 의도대로 동작했다. 우리가 넣지 않은 스크립트가 중간에서 끼어들었고, 실행되지 않았다.
+- 로컬과 테스트에는 CDN이 없어서 운영에서만 드러났다. 배포한 뒤 운영 화면을 브라우저로 열어 콘솔을 보다가 찾았다.

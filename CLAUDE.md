@@ -13,6 +13,15 @@
 | [docs/acceptance.md](docs/acceptance.md) | 기능별 완료 조건과 상한값. 테스트는 여기 문장에서 만든다 |
 | [docs/perf-plan.md](docs/perf-plan.md) | 성능 측정 대상과 조건 |
 
+## 기록 (작업하면서 남긴다. README에는 요약과 링크만 둔다)
+| 문서 | 내용 |
+|---|---|
+| [docs/decisions/](docs/decisions) | 설계 결정: 고른 것, 이유, 감수한 단점. 주제별 문서(공통 뼈대, 덱, 이미지, 무료 소재, PDF, 보안, 화면, 인프라) |
+| [docs/performance.md](docs/performance.md) | 성능 측정 결과: 무엇을 바꿨나, 조건, 전후 수치, 해석과 남은 한계. 수치의 원본은 이 문서 하나다 |
+| [docs/verification.md](docs/verification.md) | 브라우저와 실제 외부 API로 손으로 확인한 기록 |
+| [docs/operations.md](docs/operations.md) · [docs/troubleshooting.md](docs/troubleshooting.md) | 운영 방법 / 호환성·배포·운영 중 겪은 문제와 해결 |
+| [docs/ai-workflow.md](docs/ai-workflow.md) | AI 코딩 도구에 맡긴 것과 직접 판단한 것 |
+
 ## 고정 스택 (별도 언급 없으면 항상 이것으로, 다른 스택 제안 금지)
 - Java 25 (LTS), Spring Boot 4.x — start.spring.io 최신 안정판 확인, 첫 설정 때 전체 의존성 호환성 빌드 확인
 - Gradle (Kotlin DSL), Spring Data JPA, MySQL 8.4 LTS (`mysql:8.4` 고정)
@@ -34,10 +43,11 @@
 ## 작업 원칙
 - 핵심 기능 우선. 범위가 커지면 먼저 알리고 줄인다.
 - 과한 추상화·패턴 금지(구현체가 1개면 인터페이스를 만들지 않는다).
-- 기능 하나씩 작게 진행한다: 명세 확인 → acceptance 문장으로 테스트 → 구현 → README 설계 결정 기록.
+- 기능 하나씩 작게 진행한다: 명세 확인 → acceptance 문장으로 테스트 → 구현 → docs/decisions/에 설계 결정 기록.
 - 성능 개선이 걸린 기능은 개선 전 수치를 기능을 만든 직후에 잰다(docs/perf-plan.md).
 - 명세와 다른 결정을 하게 되면 먼저 알리고, 해당 docs/ 문서를 고친 뒤 진행한다.
-- README에 남길 것: 설계 결정(왜 이 인덱스/트랜잭션/구조인지), 성능 측정 전후 수치, 배포·운영 중 겪은 문제와 해결, AI 코딩 도구 활용 내용.
+- 남길 것과 남길 곳(위 "기록" 표): 설계 결정(왜 이 인덱스/트랜잭션/구조인지), 성능 측정 전후 수치, 배포·운영 중 겪은 문제와 해결, AI 코딩 도구 활용 내용.
+- README는 서비스 소개다. 상세를 README에 쓰지 않는다. README에 수치를 옮길 때는 docs/performance.md의 값 그대로 쓰고 링크한다.
 - 공통 뼈대(공통 예외 처리, 응답 포맷, Docker, CI/CD)는 이후 프로젝트에서 재사용할 수 있게 만든다.
 
 ## GitHub 작업 흐름
