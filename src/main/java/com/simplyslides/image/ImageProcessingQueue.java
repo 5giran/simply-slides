@@ -67,7 +67,7 @@ public class ImageProcessingQueue {
 	/**
 	 * 서버가 시작할 때 PROCESSING으로 남아 있는 이미지는 FAILED로 끝낸다.
 	 * 서버가 한 대라서, 시작 시점에 PROCESSING인 행은 재시작으로 끊긴 작업뿐이다. 그대로 두면 화면이 끝없이 기다린다.
-	 * 다시 처리하지 않는 이유는 README "이미지 처리 대기열"에 적었다.
+	 * 다시 처리하지 않는 이유는 docs/decisions/image.md "이미지 처리: 상한 안에서만 돈다"에 적었다.
 	 */
 	@EventListener(ApplicationReadyEvent.class)
 	public void failInterrupted() {

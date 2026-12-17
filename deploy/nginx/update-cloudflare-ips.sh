@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cloudflare IP 대역을 다시 받아 cloudflare-ips.conf를 새로 쓴다. 저장소에서 실행하고 바뀐 내용을 커밋한다.
 #   deploy/nginx/update-cloudflare-ips.sh
-# 대역이 바뀌면 Lightsail 방화벽의 443 규칙도 같은 목록으로 바꾼다(README "Lightsail 방화벽").
+# 대역이 바뀌면 Lightsail 방화벽의 443 규칙도 같은 목록으로 바꾼다(docs/operations.md "Lightsail 방화벽").
 set -euo pipefail
 
 out="$(dirname "$0")/cloudflare-ips.conf"

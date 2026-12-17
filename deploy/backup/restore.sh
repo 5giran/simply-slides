@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 백업으로 MySQL을 되살린다. deploy 사용자로 실행한다. 절차는 README "백업과 복구".
+# 백업으로 MySQL을 되살린다. deploy 사용자로 실행한다. 절차는 docs/operations.md "백업과 복구".
 #   restore.sh latest                          R2에서 가장 최근 백업
 #   restore.sh simply_slides-20261204T190000Z.sql.gz   R2의 그 백업
 #   restore.sh ./simply_slides-....sql.gz       서버에 있는 파일

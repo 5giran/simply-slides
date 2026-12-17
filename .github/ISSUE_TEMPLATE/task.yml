@@ -27,5 +27,5 @@ body:
       label: 완료 기준
       options:
         - label: 완료 조건의 테스트가 모두 통과한다
-        - label: README에 설계 결정(왜)을 남겼다
+        - label: docs/decisions/에 설계 결정(왜)을 남겼다
         - label: 성능 측정 대상이면 개선 전 수치를 기록했다 (docs/perf-plan.md)

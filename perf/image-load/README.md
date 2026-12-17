@@ -1,6 +1,6 @@
 # 큰 이미지 동시 처리 측정
 
-[성능 측정 계획](../../docs/perf-plan.md) 3번을 재는 도구. 결과는 [README](../../README.md) "성능 측정 3"에 있다.
+[성능 측정 계획](../../docs/perf-plan.md) 3번을 재는 도구. 결과는 [성능 측정 3](../../docs/performance.md)에 있다.
 
 - 부하: 6000x8000(48MP) JPEG 20장과 20000x20000 PNG(압축 폭탄) 1장을 미리 올려 두고, 완료 알림 21개를 한꺼번에 보낸다.
 - 조건: 앱 컨테이너 메모리 1g, 힙 512m(`.env`), CPU 2개(`compose.perf.yaml`). 저장소는 compose의 MinIO.

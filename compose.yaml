@@ -82,7 +82,7 @@ services:
       timeout: 3s
       retries: 5
 
-  # 로컬에서 S3 역할을 한다(운영은 Cloudflare R2). 공식 이미지가 내려가 Chainguard 이미지를 다이제스트로 고정했다(README).
+  # 로컬에서 S3 역할을 한다(운영은 Cloudflare R2). 공식 이미지가 내려가 Chainguard 이미지를 다이제스트로 고정했다(docs/troubleshooting.md).
   minio:
     image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
     restart: unless-stopped
