@@ -20,25 +20,15 @@
     | 컨테이너 | 상한 | 근거 |
     |---|---|---|
     | app | 1g (힙 512m) | [성능 측정 계획](../perf-plan.md)의 측정 조건 |
-    | Gotenberg | 1g | 아래 측정. PDF에는 1080 사진을 쓴다 |
+    | Gotenberg | 1g | [100장 덱으로 잰 값](../performance.md#gotenberg-메모리-상한-100장-덱). PDF에는 1080 사진을 쓴다 |
     | MySQL | 768m (buffer pool 256M) | 빈 DB로 쉬는 상태에서 450MiB 안팎(대부분 performance_schema). 덱 텍스트만 담아 데이터가 256M 안에 들어간다 |
     | Redis | 128m (maxmemory 100mb) | 쉬는 상태에서 21MiB |
     | Nginx | 64m | 쉬는 상태에서 13MiB |
 
     합계 약 2.9GB, 남는 몫 약 0.8GB. MySQL·Redis·Nginx 상한은 [compose.prod.yaml](../../deploy/compose.prod.yaml)에, app과 Gotenberg는 `.env`에 있다.
-  - Gotenberg는 슬라이드 수 상한(100장)에 사진을 한 장씩 넣은 덱으로 쟀다. "필요한 메모리"는 비울 수 있는 파일 캐시를 뺀 값이다.
-
-    | 100장 덱의 사진 크기 | 필요한 메모리 | 1g | 1536m | 렌더링 시간 | PDF 크기 |
-    |---|---|---|---|---|---|
-    | 2048x1152 | 1,113MiB | 실패(503) 2/2 | 성공 6/6 | 16.5초 | 208MB |
-    | 1920x1080 | 1,049MiB | 실패 2/2 | 성공 2/2 | 14.3초 | 170MB |
-    | 1280x720 | 695MiB | 성공 1/1 | | 4.0초 | 42MB |
-    | 1080x608 | 576MiB | 성공 1/1 | | 2.7초 | 24MB |
-
-    사진 3장씩 300장(덱당 이미지 수 상한, 1080x608)을 넣은 100장 덱은 714MiB가 필요했고 1g와 1536m 모두에서 성공했다.
+  - Gotenberg는 슬라이드 수 상한(100장)에 사진을 넣은 덱으로 쟀다. 표와 측정 환경은 [성능 측정 8의 "Gotenberg 메모리 상한: 100장 덱"](../performance.md#gotenberg-메모리-상한-100장-덱)에 있다.
   - 왜 1g인가: PDF에 1080 사진을 쓰기로 해서([spec](../spec.md) "PDF 내보내기"), 가장 무거운 덱(100장, 사진 300장)도 상한의 70% 안팎(714MiB)에서 끝난다. 1920 사진을 쓰면 1536m가 필요했는데(100장에서 1g는 2/2 실패), 4GB 서버에서 0.5GB를 더 주면 MySQL과 OS 몫이 빠듯해진다.
   - 감수한 것: PDF의 사진은 화면(1920)보다 작다. 인쇄한 종이와 PDF 보기에서는 차이가 작다.
-  - 측정 환경과 한계: 맥(arm64) Docker Desktop, `gotenberg/gotenberg:9.11-chromium`, 스왑 없음, 합성 이미지(WebP 품질 80)를 파일로 직접 넘겼다. 컨테이너 안에서 cgroup 값을 0.2초 간격으로 읽었고, 조건마다 1~6회 쟀다(파일 캐시를 비우고 시작한 것이 기본이고, 2048 덱의 일부 회차만 비우지 않았다). 서버가 아니고 실제 사진도 아니므로, PDF 기능을 만들 때 서버에서 [성능 측정 계획](../perf-plan.md) 8번으로 다시 재고 값을 조정한다.
 
 ## CI: PR마다 빌드와 테스트
 - [ci.yml](../../.github/workflows/ci.yml)이 PR과 `main` push마다 `./gradlew build`를 돌린다. 테스트는 로컬과 똑같이 Testcontainers로 실제 MySQL, Redis, MinIO, Gotenberg를 띄운다.
