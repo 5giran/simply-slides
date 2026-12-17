@@ -66,7 +66,7 @@ flowchart LR
 
 ## 스택
 
-| | |
+| 영역 | 쓰는 것 |
 |---|---|
 | 백엔드 | Java 25, Spring Boot 4.2, Spring Data JPA, Spring Security, Flyway |
 | 저장 | MySQL 8.4, Redis, Cloudflare R2(로컬과 테스트는 MinIO) |
