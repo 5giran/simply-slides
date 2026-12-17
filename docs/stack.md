@@ -20,7 +20,7 @@
 |---|---|---|
 | MySQL | `mysql:8.4` | 고정 스택. 테스트에서 `SELECT VERSION()`으로 8.4인지 확인한다 |
 | Redis | `redis:8.12` | 명세에 버전이 없어 최신 안정판으로 고정 |
-| MinIO | `cgr.dev/chainguard/minio@sha256:fdbc0d5b…` (RELEASE.2026-11-23) | 공식 이미지가 내려가서 대체. 아래 "호환성 문제" 참고 |
+| MinIO | `cgr.dev/chainguard/minio@sha256:fdbc0d5b…` (RELEASE.2026-11-23) | 공식 이미지가 내려가서 대체. [호환성 문제](troubleshooting.md#minio-공식-docker-이미지를-받을-수-없다) 참고 |
 | Gotenberg | `gotenberg/gotenberg:9.11-chromium` | LibreOffice가 빠진 chromium 전용 이미지 |
 | 앱 빌드 / 실행 | `eclipse-temurin:25-jdk-noble` / `eclipse-temurin:25-jre-noble` | [Dockerfile](../Dockerfile). Ubuntu 24.04 기반 Temurin 25 |
 

@@ -47,7 +47,7 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 
 ## Lightsail 방화벽
 - 443(TCP): Cloudflare 대역에만 연다. IPv4와 IPv6 규칙이 따로 있어서 둘 다 넣는다. 대역 목록은 [cloudflare-ips.conf](../deploy/nginx/cloudflare-ips.conf)와 같다.
-- 22(TCP): 모든 IP에 연다. 로그인은 키로만 되고(비밀번호·root 로그인 끔), OpenSSH 보안 업데이트는 자동으로 받는다. 처음에는 관리자 IP에만 열었다가 바꿨다(아래 "작업 장소가 바뀌면 SSH가 막혔다"). 배포는 서버가 받아 가므로 SSH를 쓰지 않는다.
+- 22(TCP): 모든 IP에 연다. 로그인은 키로만 되고(비밀번호·root 로그인 끔), OpenSSH 보안 업데이트는 자동으로 받는다. 처음에는 관리자 IP에만 열었다가 바꿨다([작업 장소가 바뀌면 SSH가 막혔다](troubleshooting.md#작업-장소가-바뀌면-ssh가-막혔다)). 배포는 서버가 받아 가므로 SSH를 쓰지 않는다.
 - 그 밖의 포트는 열지 않는다. compose도 nginx 443 말고는 호스트에 포트를 열지 않는다(Docker가 연 포트는 ufw를 우회하므로 포트를 열지 않는 것이 1차 방어, 호스트 밖 방화벽이 2차 방어).
 
 ## 백업과 복구
@@ -56,7 +56,7 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 
 복구 순서(새 서버 기준)
 
-1. 위 "서버 준비"에서 첫 배포 전까지 한다(`.env`, `backup.env`, 인증서).
+1. 위 [서버 준비](#서버-준비-처음-한-번)에서 첫 배포 전까지 한다(`.env`, `backup.env`, 인증서).
 2. `sudo -u deploy /opt/simply-slides/repo/deploy/backup/restore.sh latest` — R2에서 가장 최근 백업을 받아 MySQL을 띄우고 되살린다. 날짜를 고르려면 파일 이름을 준다.
 3. `sudo -u deploy /opt/simply-slides/repo/deploy/server/deploy.sh` — 앱을 띄운다. 이미 배포된 서버에서 복구했다면 `restore.sh`가 같은 이미지로 앱을 다시 띄운다.
 4. Cloudflare DNS의 A 레코드를 새 서버 IP로 바꾸고, 기존 덱을 편집 링크와 공유 링크로 열어 본다.

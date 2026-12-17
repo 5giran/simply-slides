@@ -7,7 +7,7 @@
   - 올리기(`INCR`)와 만료 시간 걸기(`PEXPIRE`)는 Lua 스크립트 하나로 한다. 따로 보내면 그 사이에 앱이 죽었을 때 만료 없는 키가 남는다. 올리기가 Redis 안에서 하나씩 처리되므로 한꺼번에 온 30개도 정확히 10개만 통과한다.
   - 왜 Redis인가: 앱 메모리에 세면 앱을 다시 띄울 때 횟수가 사라지고, 서버를 늘리면 서버마다 따로 센다.
   - 감수한 것(고정 구간): 구간 끝과 다음 구간 처음에 몰아 보내면 잠깐 한도의 두 배까지 통과한다. 막으려는 것은 계속되는 과한 사용이라 받아들였다. 요청 시각을 모두 기억하는 방식(슬라이딩 로그)은 정확하지만 IP마다 요청 수만큼 메모리를 쓴다.
-- 누구로 세나: `request.getRemoteAddr()`, 운영에서는 nginx가 복원한 실제 클라이언트 IP다("요청은 Cloudflare를 거쳐야만 닿는다"). IPv6는 앞 64비트가 같은 주소를 한 사람으로 센다. 통신사가 가입자 한 명에게 /64 대역을 통째로 주므로, 주소 하나씩 세면 주소만 바꿔 가며 피할 수 있다([ClientKey](../../src/main/java/com/simplyslides/ratelimit/ClientKey.java)).
+- 누구로 세나: `request.getRemoteAddr()`, 운영에서는 nginx가 복원한 실제 클라이언트 IP다([요청은 Cloudflare를 거쳐야만 닿는다](infra.md#요청은-cloudflare를-거쳐야만-닿는다)). IPv6는 앞 64비트가 같은 주소를 한 사람으로 센다. 통신사가 가입자 한 명에게 /64 대역을 통째로 주므로, 주소 하나씩 세면 주소만 바꿔 가며 피할 수 있다([ClientKey](../../src/main/java/com/simplyslides/ratelimit/ClientKey.java)).
 - 무엇을 세나: Security 필터 뒤, 본문 검사 앞에서 센다. 편집 토큰이 틀린 요청(401)은 세지 않고, 거절된 요청(400, 409)은 한 번으로 센다.
   - 감수한 것: 같은 버전의 PDF를 다시 받는 가벼운 요청도 PDF 횟수를 쓴다. 틀린 토큰으로 두드리는 요청은 여기서 막지 않는다(요청마다 인덱스 조회 한 번이고, 앞단 Cloudflare의 몫이다).
 - Redis에 닿지 못하면 세지 않고 통과시키고 경고 로그를 남긴다. 횟수 제한은 보조 방어라서, Redis 장애가 덱 생성까지 막는 쪽이 더 나쁘다. 그동안에도 대기열과 덱당 상한은 그대로다. Redis 연결과 명령의 시간 상한을 2초로 두었다(기본 60초). 없으면 Redis가 멈췄을 때 요청이 그만큼 붙잡힌다.
@@ -23,4 +23,4 @@
   - `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, `form-action 'self'`.
   - 우리 서버 밖의 출처는 이미지 주소, 소재 미리보기 주소, 업로드 주소뿐이고 설정값에서 읽는다. 로컬(MinIO)과 운영(R2)이 코드 변경 없이 맞는다.
 - 한계: nginx가 직접 만드는 응답(막아 둔 경로의 404, 413, 502)에는 이 헤더가 없다. 본문이 nginx의 기본 에러 화면이라 스크립트가 없다.
-- 헤더가 있는지는 [SecurityHeadersTests](../../src/test/java/com/simplyslides/common/config/SecurityHeadersTests.java)가, 화면이 이 정책 아래에서 막히는 것 없이 동작하는지는 브라우저로 확인했다(아래 "손으로 확인한 것 (#14 #13)").
+- 헤더가 있는지는 [SecurityHeadersTests](../../src/test/java/com/simplyslides/common/config/SecurityHeadersTests.java)가, 화면이 이 정책 아래에서 막히는 것 없이 동작하는지는 브라우저로 확인했다([손으로 확인한 기록](../verification.md#pdf-내보내기-요청-횟수-제한-보안-헤더-14-13)).

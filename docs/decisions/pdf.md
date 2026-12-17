@@ -4,7 +4,7 @@
 - 흐름: `POST /api/deck/pdf`는 작업을 만들고 202와 작업 ID를 바로 돌려준다. 대기열의 스레드가 Gotenberg에 주소 하나를 넘기면, 크롬이 우리 인쇄 화면(`/print#{렌더링 토큰}`)을 열고 `GET /api/print`로 데이터를 받아 화면과 같은 그리기 모듈로 그린다. 만들어진 PDF를 저장소에 올리면 READY다. 화면은 `GET /api/deck/pdf/{jobId}`로 상태를 묻는다([PdfService](../../src/main/java/com/simplyslides/pdf/PdfService.java), [PdfRenderer](../../src/main/java/com/simplyslides/pdf/PdfRenderer.java)).
   - 왜 비동기인가: 렌더링은 30장 덱에 1초쯤이고 상한이 60초다. 요청 하나가 그동안 응답을 기다리게 하면 줄 선 시간까지 더해져 브라우저나 프록시가 먼저 끊는다. 작업 ID를 주면 화면이 "만드는 중"을 보여 주고, 끊겨도 같은 ID로 이어서 묻는다.
 - 상한([application.properties](../../src/main/resources/application.properties)의 `app.pdf.*`): 동시에 1개, 기다리는 것 5개, 한 번에 60초. 대기열은 이미지 처리와 같은 JDK `ThreadPoolExecutor`다([PdfQueue](../../src/main/java/com/simplyslides/pdf/PdfQueue.java)).
-  - 왜 동시 1개인가: 크롬의 메모리는 동시에 그리는 수만큼 는다. 30장 덱으로 재면 Gotenberg 최대 메모리가 1개 441MiB, 2개 697MiB, 3개 927MiB(상한 1GiB)였고, 10개가 모두 끝나는 시간은 거의 같았다(아래 "성능 측정 8"). 늘려서 얻는 것이 없고 잃는 것은 여유다.
+  - 왜 동시 1개인가: 크롬의 메모리는 동시에 그리는 수만큼 는다. 30장 덱으로 재면 Gotenberg 최대 메모리가 1개 441MiB, 2개 697MiB, 3개 927MiB(상한 1GiB)였고, 10개가 모두 끝나는 시간은 거의 같았다([성능 측정 8](../performance.md#8-pdf-생성)). 늘려서 얻는 것이 없고 잃는 것은 여유다.
   - Gotenberg 쪽도 같은 숫자로 묶는다([compose.yaml](../../compose.yaml)): `CHROMIUM_MAX_CONCURRENCY=1`(기본 6), `API_TIMEOUT=65s`(기본 30초). 앱이 60초에 손을 뗀 렌더링이 Gotenberg 안에서 아직 돌고 있어도 다음 렌더링과 겹치지 않는다.
   - 감수한 것: 앱이 손을 뗀 뒤에도 그 렌더링은 Gotenberg의 상한(65초)까지 돌 수 있고, 다음 작업은 그동안 Gotenberg 안에서 기다리며 자기 60초를 쓴다. 대기열이 메모리에 있어서 서버를 늘리면 "동시 1개"가 서버마다 따로 적용된다.
 - 가득 차면 받지 않는다: 503 `QUEUE_FULL`과 `Retry-After: 10`. 이미 만든 작업 행은 FAILED(`QUEUE_FULL`)로 남기고, 다음 요청이 그 행을 다시 줄 세운다.
@@ -45,7 +45,7 @@
 - 감수한 것: 예전 버전의 PDF 파일을 지우지 않아서 덱을 고쳐 내보낼 때마다 파일이 쌓인다(정리는 #21). 주소가 새면 5분 동안은 누구나 받을 수 있다.
 
 ## PDF: Gotenberg가 열 수 있는 주소를 묶는다 (#14)
-- Gotenberg는 포트를 바깥에 열지 않는다("compose: 호스트 포트는 app만 연다"). 여기에 크롬이 열 수 있는 주소의 허용 목록을 더했다(`CHROMIUM_ALLOW_LIST`): 우리 인쇄 화면과 이미지 주소뿐이고, 화면이 부르는 하위 리소스에도 적용된다.
+- Gotenberg는 포트를 바깥에 열지 않는다([compose: 호스트 포트는 app만 연다](infra.md#compose-호스트-포트는-app만-연다)). 여기에 크롬이 열 수 있는 주소의 허용 목록을 더했다(`CHROMIUM_ALLOW_LIST`): 우리 인쇄 화면과 이미지 주소뿐이고, 화면이 부르는 하위 리소스에도 적용된다.
   - 왜: 화면에 들어가는 주소는 모두 서버가 만든다. 그래도 어딘가로 다른 주소가 섞여 들면 크롬이 내부망(MySQL, Redis, 클라우드 메타데이터 주소)을 대신 찔러 주는 통로가 된다.
 - nginx는 `/print`, `/print.html`, `/api/print`를 404로 끝낸다. 크롬은 내부망에서 앱으로 바로 오므로 바깥에서 올 일이 없는 경로다. 열려 있어도 렌더링 토큰 없이는 읽을 것이 없으니 두 번째 방어다([NginxProxyTests](../../src/test/java/com/simplyslides/deploy/NginxProxyTests.java)).
 - 한계: 허용 목록은 정규식인데 이미지 주소(`IMAGE_PUBLIC_BASE_URL`)를 그대로 넣는다. 주소의 점(`.`)이 "아무 글자"로 읽혀서 목록이 조금 넓다.

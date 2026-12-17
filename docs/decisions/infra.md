@@ -44,8 +44,8 @@
 - [ci.yml](../../.github/workflows/ci.yml)이 PR과 `main` push마다 `./gradlew build`를 돌린다. 테스트는 로컬과 똑같이 Testcontainers로 실제 MySQL, Redis, MinIO, Gotenberg를 띄운다.
 - job 이름은 `build`로 고정한다. `main` 보호 규칙의 필수 체크가 이 이름을 가리킨다.
 - 워크플로 권한은 읽기 전용(`contents: read`)이고, 같은 브랜치에 새 커밋이 오면 이전 실행을 취소한다. 실패하면 테스트 리포트를 내려받을 수 있게 올린다.
-- `main` push에서만 `build` 뒤에 `image`(GHCR에 올리기)와 `deployed`(서버 반영 확인)가 돈다. 아래 "배포는 서버가 받아 간다".
-- `build`가 테스트한 jar를 아티팩트로 올리고 `image`는 그 jar로 이미지를 만든다. 코드를 한 번만 빌드하고, 테스트한 jar가 그대로 배포된다. PR에서도 올려서(하루 보관) 올리는 단계가 깨지면 머지 전에 드러난다. 위 "main의 이미지 빌드가 Maven Central의 429로 실패했다".
+- `main` push에서만 `build` 뒤에 `image`(GHCR에 올리기)와 `deployed`(서버 반영 확인)가 돈다. 아래 [배포는 서버가 받아 간다](#배포는-서버가-받아-간다-pull).
+- `build`가 테스트한 jar를 아티팩트로 올리고 `image`는 그 jar로 이미지를 만든다. 코드를 한 번만 빌드하고, 테스트한 jar가 그대로 배포된다. PR에서도 올려서(하루 보관) 올리는 단계가 깨지면 머지 전에 드러난다. [main의 이미지 빌드가 Maven Central의 429로 실패했다](../troubleshooting.md#main의-이미지-빌드가-maven-central의-429로-실패했다).
 
 ## 배포는 서버가 받아 간다 (pull)
 - 서버의 systemd 타이머가 1분마다 GHCR의 `main` 이미지를 확인한다. 이미지 라벨(`org.opencontainers.image.revision`)의 커밋 SHA가 지금 배포된 것과 다르면, 저장소를 그 커밋으로 맞추고(compose·nginx 설정) `SHA` 태그 이미지로 컨테이너를 바꾼다.
