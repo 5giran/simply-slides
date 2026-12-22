@@ -26,7 +26,7 @@ export function button({ icon: iconName, label, kind, note, class: className, ..
 
 let toastTimer;
 
-/** 화면 위쪽에 잠깐 보이는 알림. 대화상자가 떠 있어도 그 위에 보인다(popover는 최상위 층에 그려진다). */
+/** 화면 위쪽(안전 영역 안)에 잠깐 보이는 알림. 대화상자가 떠 있어도 그 위에 보인다(popover는 최상위 층에 그려진다). */
 export function toast(message) {
 	const region = document.getElementById('toast');
 	region.textContent = message;
@@ -47,21 +47,110 @@ export function toast(message) {
 	}, 4000);
 }
 
-/** 글자를 클립보드에 복사한다. 성공 여부를 돌려준다. */
+// ── 링크 복사 ──
+// 클립보드와 공유 창은 사용자가 누른 그 순간에만 허락된다(WebKit은 기다린 뒤에 부르면 거절할 수 있다).
+// 그래서 copyLink는 누르기를 받은 함수에서 바로 부르고, 안에서도 첫 await보다 먼저 클립보드(없으면 공유 창)를 부른다.
+
+// 클립보드 요청이 이 시간 안에 끝나지 않으면 못 한 것으로 보고 다음 방법으로 넘어간다(반응 없이 멈춰 있지 않게).
+const COPY_TIMEOUT_MS = 2000;
+// 누른 버튼의 글자를 "복사했어요"로 바꿔 두는 시간.
+const COPIED_LABEL_MS = 2000;
+
+/**
+ * 글자를 클립보드에 복사한다. 클립보드 요청은 이 함수의 첫 await보다 먼저 나간다.
+ *
+ * @returns 'copied' | 'rejected'(브라우저가 거절함) | 'timeout'(시간 안에 답이 없음)
+ */
 export async function copyText(text) {
+	let timer;
+	const timeout = new Promise((resolve) => {
+		timer = setTimeout(resolve, COPY_TIMEOUT_MS, 'timeout');
+	});
 	try {
-		await navigator.clipboard.writeText(text);
-		return true;
+		return await Promise.race([navigator.clipboard.writeText(text).then(() => 'copied'), timeout]);
 	}
 	catch {
-		return false;
+		return 'rejected';
+	}
+	finally {
+		clearTimeout(timer);
 	}
 }
 
-/** 링크를 복사하고 결과를 알린다. 복사가 막힌 브라우저에서는 링크를 직접 고를 수 있게 보여 준다. */
-export async function copyLink(link, label) {
-	if (await copyText(link)) {
+/**
+ * 링크 복사의 다음 걸음을 고른다. 어느 결과에도 눈에 보이는 반응이 하나는 있다.
+ *
+ * @param copied 복사 결과: 'copied' | 'unavailable'(클립보드가 없음) | 'rejected' | 'timeout'
+ * @param share 공유 창: 'available'(열 수 있음) | 'unavailable' | 열어 본 뒤에는 'shared' | 'dismissed'(사용자가 닫음) | 'failed'
+ * @returns 'notify'(복사했다고 알림) | 'share'(공유 창을 연다) | 'show-link'(링크를 직접 고르는 창) | 'done'(공유 창이 떴으니 끝)
+ */
+export function nextCopyStep(copied, share) {
+	if (copied === 'copied') {
+		return 'notify';
+	}
+	if (share === 'available') {
+		return 'share';
+	}
+	return share === 'shared' || share === 'dismissed' ? 'done' : 'show-link';
+}
+
+// 공유 창을 지금 열 수 있는가. 클립보드를 기다리는 사이 사용자의 누르기가 지나갔으면 열어도 거절되므로 시도하지 않는다.
+function canShare() {
+	return typeof navigator.share === 'function' && navigator.userActivation?.isActive !== false;
+}
+
+// 기기의 공유 창을 연다(거기에 "복사"가 있다). 공유 요청도 첫 await보다 먼저 나간다.
+async function shareLink(link) {
+	try {
+		await navigator.share({ url: link });
+		return 'shared';
+	}
+	catch (error) {
+		return error?.name === 'AbortError' ? 'dismissed' : 'failed';
+	}
+}
+
+// 버튼 → 원래 글자와 되돌리는 타이머. 연달아 눌러도 원래 글자를 잃지 않는다.
+const flashedLabels = new WeakMap();
+
+// 누른 버튼의 글자를 잠깐 바꿨다가 되돌린다.
+function flashLabel(pressed, text) {
+	const label = pressed?.querySelector('.button__label');
+	if (!label) {
+		return;
+	}
+	const before = flashedLabels.get(pressed);
+	clearTimeout(before?.timer);
+	const original = before?.original ?? label.textContent;
+	label.textContent = text;
+	flashedLabels.set(pressed, {
+		original,
+		timer: setTimeout(() => {
+			label.textContent = original;
+			flashedLabels.delete(pressed);
+		}, COPIED_LABEL_MS),
+	});
+}
+
+/**
+ * 링크를 복사하고 결과를 알린다. 누르기를 받은 함수에서 바로 부른다.
+ * 복사하지 못하면 기기의 공유 창을 열고, 그것도 안 되면 링크를 직접 고를 수 있게 보여 준다(nextCopyStep).
+ *
+ * @param pressed 누른 버튼(선택). 주면 복사됐을 때 그 버튼의 글자도 잠깐 "복사했어요"가 된다.
+ *   알림은 화면 위쪽에 뜨는데, 화면이 확대돼 있으면 보이는 곳 밖일 수 있다. 방금 누른 버튼은 보이는 곳에 있다
+ */
+export async function copyLink(link, label, pressed = null) {
+	// 클립보드가 없으면(https가 아닌 곳, 일부 앱 안 브라우저) 기다리지 않고 바로 다음 걸음으로 간다.
+	const copied = navigator.clipboard?.writeText ? await copyText(link) : 'unavailable';
+	let step = nextCopyStep(copied, canShare() ? 'available' : 'unavailable');
+	if (step === 'share') {
+		step = nextCopyStep(copied, await shareLink(link));
+	}
+	if (step === 'notify') {
+		flashLabel(pressed, '복사했어요');
 		toast(`${label}를 복사했어요.`);
+	}
+	if (step !== 'show-link') {
 		return;
 	}
 	await openDialog({
@@ -138,24 +227,36 @@ export function closeDialog(event, value) {
 	event.currentTarget.closest('dialog').close(value);
 }
 
+/**
+ * 판 바깥의 어두운 부분(backdrop)을 누른 것인가.
+ * backdrop을 누르면 누른 대상이 dialog 자신이다. 판 안의 버튼이나 글자를 누르면 대상이 그 요소라서, 좌표가 어떻게 나오든 바깥이 아니다.
+ * dialog 자신의 여백을 눌러도 대상은 dialog라서, 그 경우만 좌표로 가린다.
+ *
+ * @param targetIsDialog 누른 대상이 dialog 자신인가(안의 요소가 아니다)
+ * @param point 누른 자리 { x, y }
+ * @param box dialog의 자리 { left, right, top, bottom }
+ */
+export function isBackdropPress(targetIsDialog, point, box) {
+	return targetIsDialog && (point.x < box.left || point.x > box.right || point.y < box.top || point.y > box.bottom);
+}
+
 // 바깥을 눌러 닫기는 closedby="any"가 해 준다. 이 속성을 모르는 브라우저(Safari)에서만 직접 처리한다.
-// 누르기와 떼기가 모두 바깥일 때만 닫는다(글자를 끌어 고르다 바깥에서 뗀 경우는 닫지 않는다).
+// 누르기와 떼기가 모두 backdrop일 때만 닫는다(글자를 끌어 고르다 바깥에서 뗀 경우는 닫지 않는다).
+// 닫는 것은 click에서 한다. 누른 것이 판 안의 버튼이면 그 버튼의 click이 그대로 일어난다.
 function closeOnOutsidePress(dialog) {
 	if ('closedBy' in HTMLDialogElement.prototype) {
 		return;
 	}
-	const outside = (event) => {
-		const box = dialog.getBoundingClientRect();
-		return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
-	};
-	let pressedOutside = false;
+	const onBackdrop = (event) => isBackdropPress(event.target === dialog, { x: event.clientX, y: event.clientY }, dialog.getBoundingClientRect());
+	let pressedBackdrop = false;
 	dialog.addEventListener('pointerdown', (event) => {
-		pressedOutside = outside(event);
+		pressedBackdrop = onBackdrop(event);
 	});
-	dialog.addEventListener('pointerup', (event) => {
-		if (pressedOutside && outside(event)) {
+	dialog.addEventListener('click', (event) => {
+		if (pressedBackdrop && onBackdrop(event)) {
 			dialog.close();
 		}
+		pressedBackdrop = false;
 	});
 }
 

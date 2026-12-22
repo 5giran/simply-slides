@@ -1098,7 +1098,7 @@ async function openExport() {
 					onclick: () => copyLink(`${location.origin}/p/${shareToken}`, '공유 링크'),
 				}),
 				button({ icon: 'file', label: 'PDF', note: '지금 내용으로 만들어요', class: 'button--wide', onclick: (event) => closeDialog(event, 'pdf') }),
-				button({ icon: 'copy', label: '편집 링크 복사', class: 'button--wide', onclick: () => copyLink(editLink(), '편집 링크') }),
+				button({ icon: 'copy', label: '편집 링크 복사', class: 'button--wide', onclick: (event) => copyLink(editLink(), '편집 링크', event.currentTarget) }),
 				button({ icon: 'refresh', label: '편집 링크 새로 만들기', class: 'button--wide', onclick: (event) => closeDialog(event, 'rotate') }),
 			]),
 		],

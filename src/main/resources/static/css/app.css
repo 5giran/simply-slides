@@ -208,7 +208,8 @@ p {
 /* ── 알림 ── */
 .toast {
 	position: fixed;
-	inset: var(--space-2) var(--space-2) auto;
+	/* 화면 끝까지 그리므로(viewport-fit=cover) 상태 표시줄·노치·둥근 모서리에 가리지 않게 안전 영역만큼 안으로 들인다. */
+	inset: calc(var(--space-2) + env(safe-area-inset-top)) calc(var(--space-2) + env(safe-area-inset-right)) auto calc(var(--space-2) + env(safe-area-inset-left));
 	width: auto;
 	max-width: 480px;
 	margin: 0 auto;
