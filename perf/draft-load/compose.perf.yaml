@@ -1,0 +1,29 @@
+# 성능 측정 계획 9번을 잴 때만 compose.yaml 위에 덮어쓴다(perf/draft-load/README.md).
+services:
+  # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다.
+  app:
+    cpus: 2
+    environment:
+      # 앱이 진짜 OpenAI 대신 아래 가짜 서버를 부른다. 키는 아무 값이나 있으면 된다(없으면 앱이 LLM을 부르지 않는다).
+      OPENAI_BASE_URL: http://fake-llm:8000/v1
+      OPENAI_API_KEY: perf-key
+      # 동시 실행 상한. "개선 전"은 이 값을 1000으로 올려 상한이 없는 것과 같게 만들어 잰다.
+      APP_DRAFT_CONCURRENCY: ${DRAFT_CONCURRENCY:-2}
+      # 측정은 한 IP에서 초안을 수백 번 요청한다. 하루 횟수(IP 5번, 전체 200번)에 걸리면
+      # 동시 실행 상한이 아니라 횟수 제한을 재게 되므로 측정할 때만 올린다.
+      APP_DRAFT_DAILY_LIMIT_PER_IP: 1000000
+      APP_DRAFT_DAILY_LIMIT_TOTAL: 1000000
+    depends_on:
+      fake-llm:
+        condition: service_started
+
+  # 답을 3초 뒤에 주고, 받은 호출 수와 동시에 처리한 수를 센다. 수를 읽으려고 이 컴퓨터에만 포트를 연다.
+  fake-llm:
+    image: python:3.14-alpine
+    command: ["python", "/perf/fake_llm.py"]
+    environment:
+      FAKE_LLM_DELAY_MS: "3000"
+    volumes:
+      - ./perf/draft-load:/perf:ro
+    ports:
+      - "127.0.0.1:${FAKE_LLM_PORT:-8090}:8000"
