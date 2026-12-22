@@ -1,0 +1,3 @@
+# 표본 사진은 커밋하지 않는다(fetch_samples.py로 받거나 직접 넣는다).
+*
+!.gitignore

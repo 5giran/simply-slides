@@ -1,5 +1,7 @@
 # Simply Slides
 
+[![CI](https://github.com/5giran/simply-slides/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/5giran/simply-slides/actions/workflows/ci.yml?query=branch%3Amain)
+
 휴대폰으로 빠르게 직접 만드는 발표자료. 발표를 잘하는 사람의 구성 원칙(한 페이지에 하나의 강조)을 서비스 규칙으로 강제한다.
 
 **[서비스 열기](https://slides.5giran.com)** · **[예시 덱 보기](https://slides.5giran.com/p/MaW4mlDqFFwPIvZcrkcw0800COKKTZfj647P1uhwzuA)**
