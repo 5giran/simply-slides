@@ -69,7 +69,8 @@ export async function copyText(text) {
 	try {
 		return await Promise.race([navigator.clipboard.writeText(text).then(() => 'copied'), timeout]);
 	}
-	catch {
+	catch (error) {
+		diagnosis.copyError = error?.name ?? String(error);
 		return 'rejected';
 	}
 	finally {
@@ -96,6 +97,7 @@ export function nextCopyStep(copied, share) {
 
 // 공유 창을 지금 열 수 있는가. 클립보드를 기다리는 사이 사용자의 누르기가 지나갔으면 열어도 거절되므로 시도하지 않는다.
 function canShare() {
+	diagnosis.userActive = navigator.userActivation?.isActive ?? '모름';
 	return typeof navigator.share === 'function' && navigator.userActivation?.isActive !== false;
 }
 
@@ -103,11 +105,56 @@ function canShare() {
 async function shareLink(link) {
 	try {
 		await navigator.share({ url: link });
+		diagnosis.share = 'shared';
 		return 'shared';
 	}
 	catch (error) {
+		diagnosis.share = error?.name === 'AbortError' ? 'dismissed' : 'failed';
+		diagnosis.shareError = error?.name ?? String(error);
 		return error?.name === 'AbortError' ? 'dismissed' : 'failed';
 	}
+}
+
+// ── 진단 표시(임시, #76) ──
+// iPhone에서 "편집 링크 복사"에 반응이 없던 원인을 가리려고 넣었다. 실기기에서 확인한 뒤 이 커밋을 되돌린다.
+// 복사 결과, 공유 창, 화면 배율, 알림이 그려진 자리를 누른 버튼 바로 아래에 글자로 보여 준다. 링크(토큰)는 찍지 않는다.
+const diagnosis = { copyError: null, userActive: null, share: null, shareError: null };
+
+// 진단 문장들. 알림을 띄운 뒤에 불러야 알림의 자리를 잴 수 있다.
+function copyDiagnosis(copied, step) {
+	const round = Math.round;
+	const view = window.visualViewport;
+	const lines = [
+		`진단(임시) 복사: ${copied}${diagnosis.copyError ? `(${diagnosis.copyError})` : ''} → ${step}`,
+		`공유 창: ${typeof navigator.share === 'function' ? '있음' : '없음'}, 누르기 안: ${diagnosis.userActive}, 결과: ${diagnosis.share ?? '열지 않음'}${diagnosis.shareError ? `(${diagnosis.shareError})` : ''}`,
+		`환경: 보안 연결 ${window.isSecureContext}, 클립보드 ${Boolean(navigator.clipboard?.writeText)}, 앱 모드 ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true}, closedby ${'closedBy' in HTMLDialogElement.prototype}, popover ${'showPopover' in HTMLElement.prototype}`,
+	];
+	if (!view) {
+		return [...lines, '화면 배율: 알 수 없음(visualViewport 없음)'];
+	}
+	const seen = { top: view.offsetTop, bottom: view.offsetTop + view.height, left: view.offsetLeft, right: view.offsetLeft + view.width };
+	lines.push(`화면 배율 ${view.scale.toFixed(2)}, 보이는 곳: 위 ${round(seen.top)}~${round(seen.bottom)}, 왼쪽 ${round(seen.left)}~${round(seen.right)}`);
+	const region = document.getElementById('toast');
+	if (step === 'notify' && region) {
+		const box = region.getBoundingClientRect();
+		const drawn = box.width > 0 && box.height > 0;
+		const inside = drawn && box.bottom > seen.top && box.top < seen.bottom && box.right > seen.left && box.left < seen.right;
+		lines.push(`알림: ${drawn ? `위 ${round(box.top)}~${round(box.bottom)}, 왼쪽 ${round(box.left)}~${round(box.right)}` : '그려지지 않음'} → 보이는 곳 ${inside ? '안' : '밖'}`);
+	}
+	return lines;
+}
+
+function diagnosisView(lines) {
+	return h('p', { class: 'dialog__text', 'data-copy-diagnosis': true }, lines.flatMap((line, index) => (index === 0 ? [line] : [h('br'), line])));
+}
+
+// 누른 버튼 바로 아래에 진단 문장을 둔다(앞의 것은 지운다). 누른 버튼을 모르면 보여 주지 않는다.
+function showCopyDiagnosis(pressed, lines) {
+	if (!pressed?.parentElement) {
+		return;
+	}
+	pressed.parentElement.querySelector('[data-copy-diagnosis]')?.remove();
+	pressed.after(toDom(diagnosisView(lines)));
 }
 
 // 버튼 → 원래 글자와 되돌리는 타이머. 연달아 눌러도 원래 글자를 잃지 않는다.
@@ -140,6 +187,7 @@ function flashLabel(pressed, text) {
  *   알림은 화면 위쪽에 뜨는데, 화면이 확대돼 있으면 보이는 곳 밖일 수 있다. 방금 누른 버튼은 보이는 곳에 있다
  */
 export async function copyLink(link, label, pressed = null) {
+	Object.assign(diagnosis, { copyError: null, userActive: null, share: null, shareError: null });
 	// 클립보드가 없으면(https가 아닌 곳, 일부 앱 안 브라우저) 기다리지 않고 바로 다음 걸음으로 간다.
 	const copied = navigator.clipboard?.writeText ? await copyText(link) : 'unavailable';
 	let step = nextCopyStep(copied, canShare() ? 'available' : 'unavailable');
@@ -150,6 +198,8 @@ export async function copyLink(link, label, pressed = null) {
 		flashLabel(pressed, '복사했어요');
 		toast(`${label}를 복사했어요.`);
 	}
+	const diagnosed = copyDiagnosis(copied, step);
+	showCopyDiagnosis(pressed, diagnosed);
 	if (step !== 'show-link') {
 		return;
 	}
@@ -158,6 +208,7 @@ export async function copyLink(link, label, pressed = null) {
 		body: [
 			h('p', { class: 'dialog__text' }, ['복사하지 못했어요. 아래 링크를 길게 눌러 복사해 주세요.']),
 			h('textarea', { class: 'input input--link', readonly: true, rows: '3', value: link, 'aria-label': label }),
+			diagnosisView(diagnosed),
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
