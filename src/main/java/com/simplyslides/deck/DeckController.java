@@ -28,11 +28,11 @@ import jakarta.validation.constraints.Size;
 class DeckController {
 
 	record CreateDeckRequest(
-			@NotBlank(message = "REQUIRED") @Size(max = 200, message = "TOO_LONG") String title,
+			@NotBlank(message = "REQUIRED") @Size(max = DeckService.MAX_TITLE_CHARS, message = "TOO_LONG") String title,
 			@NotBlank(message = "REQUIRED") String coverTitle) {
 	}
 
-	record RenameDeckRequest(@NotBlank(message = "REQUIRED") @Size(max = 200, message = "TOO_LONG") String title) {
+	record RenameDeckRequest(@NotBlank(message = "REQUIRED") @Size(max = DeckService.MAX_TITLE_CHARS, message = "TOO_LONG") String title) {
 	}
 
 	record RenamedDeck(String title, long version) {

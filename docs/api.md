@@ -231,10 +231,14 @@
 | 412 | `VERSION_CONFLICT` | If-Match의 덱 버전이 현재와 다름. 다시 읽고 재시도. 인쇄용 조회에서는 PDF 작업의 덱 버전이 현재와 다름 |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | 허용하지 않는 파일 형식(JPEG, PNG, WebP 외) |
 | 428 | `PRECONDITION_REQUIRED` | 수정 요청에 If-Match가 없음 |
-| 429 | `RATE_LIMITED` | IP별 요청 횟수 초과. `Retry-After` |
+| 429 | `RATE_LIMITED` | IP별 요청 횟수 초과(1분 단위 제한, 메모 초안의 하루 횟수). `Retry-After` |
 | 500 | `INTERNAL_ERROR` | 서버가 예상하지 못한 오류. 원인은 응답에 넣지 않고 서버 로그에만 남긴다 |
-| 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참. `Retry-After` |
+| 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참, 또는 메모 초안의 동시 실행 수를 넘음. `Retry-After` |
 | 503 | `STOCK_UNAVAILABLE` | 소재 가져오기에서 Pixabay가 시간 안에 응답하지 않거나 오류·한도 초과를 줌, 또는 API 키나 캐시가 없어 Pixabay를 부르지 못함. `Retry-After` |
+| 503 | `DRAFT_UNAVAILABLE` | 메모 초안에서 LLM이 오류를 주거나 닿지 않음, API 키가 없음, 또는 하루 횟수를 세는 Redis에 닿지 못함. `Retry-After` |
+| 503 | `DRAFT_TIMEOUT` | 메모 초안에서 LLM이 시간 상한 안에 답하지 않음. `Retry-After` |
+| 503 | `DRAFT_INVALID` | 메모 초안에서 LLM의 출력이 다시 요청한 뒤에도 규칙을 어김. 덱은 만들어지지 않는다. `Retry-After` 없음 |
+| 503 | `DRAFT_DAILY_LIMIT` | 메모 초안의 서비스 전체 하루 횟수를 모두 씀. `Retry-After`(다음 날 0시까지) |
 
 - 공유 토큰이 틀리면 401이 아니라 404다.
   - 왜: 공유 링크는 "있거나 없거나"다. 권한 오류로 응답하면 토큰 형식이 맞는지 같은 힌트를 줄 수 있다.

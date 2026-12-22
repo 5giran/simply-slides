@@ -1,6 +1,7 @@
 package com.simplyslides.deck;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -21,8 +22,15 @@ public class DeckService {
 	// 뒷표지의 마무리 문장은 필수 칸이라서 새 덱에는 기본 문장을 넣어 둔다.
 	static final String DEFAULT_CLOSING_MESSAGE = "감사합니다";
 
+	/** 덱 제목의 최대 글자 수. DB 칸(deck.title VARCHAR(200))의 크기와 같다. */
+	public static final int MAX_TITLE_CHARS = 200;
+
 	/** 덱을 만든 직후 한 번만 내려가는 응답. 토큰 원문은 이 뒤로 서버 어디에도 없다. */
 	public record CreatedDeck(String editToken, String shareToken, DeckView deck) {
+	}
+
+	/** 덱을 만들 때 표지 사이에 함께 넣는 본문 장. 내용은 레이아웃 규칙을 이미 통과한 것이어야 한다(메모 초안: DraftOutput). */
+	public record BodySlide(Layout layout, SlideContent content) {
 	}
 
 	private final DeckRepository deckRepository;
@@ -41,18 +49,32 @@ public class DeckService {
 	/** 덱과 앞·뒤표지를 한 트랜잭션에서 만든다. 표지 없는 덱이 남지 않는다. */
 	@Transactional
 	public CreatedDeck create(String title, String coverTitle) {
+		return create(title, coverTitle, List.of());
+	}
+
+	/**
+	 * 덱, 앞·뒤표지, 그 사이의 본문 장을 한 트랜잭션에서 만든다(메모 초안). 순서는 앞표지 0, 본문 1부터, 뒷표지가 마지막이다.
+	 * 중간에 실패하면 덱도 장도 남지 않는다.
+	 */
+	@Transactional
+	public CreatedDeck create(String title, String coverTitle, List<BodySlide> body) {
 		String editToken = Tokens.generate();
 		String shareToken = Tokens.generate();
 		Deck deck = deckRepository
 			.save(new Deck(title, Tokens.sha256Hex(editToken), Tokens.sha256Hex(shareToken), Instant.now()));
 
-		Slide frontCover = slideRepository.save(new Slide(deck.getId(), 0, Layout.FRONT_COVER,
-				SlideContents.toJson(new SlideContent.FrontCover(coverTitle, null, null))));
-		Slide backCover = slideRepository.save(new Slide(deck.getId(), 1, Layout.BACK_COVER,
-				SlideContents.toJson(new SlideContent.BackCover(DEFAULT_CLOSING_MESSAGE, null, null))));
+		List<SlideView> slides = new ArrayList<>();
+		slides.add(SlideView.of(slideRepository.save(new Slide(deck.getId(), 0, Layout.FRONT_COVER,
+				SlideContents.toJson(new SlideContent.FrontCover(coverTitle, null, null))))));
+		for (BodySlide slide : body) {
+			slides.add(SlideView.of(slideRepository
+				.save(new Slide(deck.getId(), slides.size(), slide.layout(), SlideContents.toJson(slide.content())))));
+		}
+		slides.add(SlideView.of(slideRepository.save(new Slide(deck.getId(), slides.size(), Layout.BACK_COVER,
+				SlideContents.toJson(new SlideContent.BackCover(DEFAULT_CLOSING_MESSAGE, null, null))))));
 
 		DeckView view = new DeckView(deck.getTitle(), deck.getVersion(), deck.getCreatedAt(), deck.getUpdatedAt(),
-				List.of(SlideView.of(frontCover), SlideView.of(backCover)), List.of());
+				slides, List.of());
 		return new CreatedDeck(editToken, shareToken, view);
 	}
 

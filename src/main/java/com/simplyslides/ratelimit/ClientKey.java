@@ -10,14 +10,14 @@ import java.util.HexFormat;
  * IPv6는 통신사가 가입자 한 명에게 /64 대역(주소 2^64개)을 통째로 준다. 주소 하나씩 세면 주소만 바꿔 가며 제한을 피할 수 있어서
  * 앞 64비트가 같은 주소를 한 사람으로 센다.
  */
-final class ClientKey {
+public final class ClientKey {
 
 	private static final int PREFIX_BYTES = 8; // 64비트
 
 	private ClientKey() {
 	}
 
-	static String of(String remoteAddr) {
+	public static String of(String remoteAddr) {
 		InetAddress address;
 		try {
 			// 글자 그대로의 IP만 받는다(이름을 주소로 바꾸는 DNS 조회를 하지 않는다).
