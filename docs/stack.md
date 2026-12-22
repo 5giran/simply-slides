@@ -66,4 +66,5 @@
 | 가짜 서버로 바꾸기 | `spring.ai.openai.base-url`만 바꾸면 된다 | 테스트와 부하 측정에 쓴다 |
 | API 키 없이 시작 | 키 설정이 아예 없으면 앱이 뜨지 않는다(자동 설정이 예외를 던진다). 빈 값이면 뜬다 | 키의 기본값을 빈 값으로 둔다. 빈 키로는 LLM을 부르지 않는다 |
 | 쓰지 않는 모델 | 스타터가 임베딩·이미지·음성·검열 모델의 클라이언트도 만든다 | `spring.ai.model.*=none`으로 끈다 |
+| 실제 OpenAI 호출 | 모델 ID `gpt-6-luna`, 출력 형식(JSON 스키마, `strict`, 칸을 "글자 또는 null"로 적은 것과 `minItems`·`maxItems`), `reasoning_effort: none`이 첫 호출부터 받아들여졌다. 7번 불러 7번 성공([verification.md](verification.md#메모-초안-실제-llm-74)) | 그대로 쓴다 |
 | 로그 | Spring AI, SDK, OkHttp의 로그를 DEBUG로 올려도 `Authorization` 헤더와 요청 본문이 찍히지 않았다 | 예외 메시지는 옮기지 않고 종류만 남긴다 |
