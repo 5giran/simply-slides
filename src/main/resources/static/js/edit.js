@@ -20,7 +20,7 @@ import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
 } from './stock-photos.js';
-import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, onLongPress, openDialog, toast } from './ui.js';
+import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, onLongPress, openDialog, restoreZoomAfterEditing, toast } from './ui.js';
 
 const state = {
 	token: location.hash.slice(1),
@@ -175,6 +175,9 @@ function startEditing(slot) {
 	slot.classList.remove('is-empty');
 	slot.replaceChildren(input);
 	fitHeight(input);
+	// iPhone은 작은 글자의 입력 칸에 들어갈 때 화면을 키운다. 입력이 끝나면 고치기 전 배율로 되돌린다.
+	// 다른 글자 칸으로 바로 옮겨 갔으면(새 입력 칸이 있다) 그 칸이 끝날 때 되돌린다.
+	restoreZoomAfterEditing(input, () => root.querySelector('.slot-input') !== null);
 	input.focus();
 	input.setSelectionRange(input.value.length, input.value.length);
 }
