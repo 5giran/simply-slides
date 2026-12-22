@@ -3,7 +3,7 @@
 // 편집 토큰은 주소의 # 뒤에서 읽어 메모리에만 두고, Authorization 헤더로만 보낸다.
 
 import { ApiError, editApi, errorMessage, imageInUseMessage } from './api.js';
-import { applyOrder, insertSlide, moveCells, removeSlide, replaceSlide } from './deck-ops.js';
+import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, rememberDeck, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
 import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
@@ -263,10 +263,8 @@ function layoutChoice(choice) {
 	]);
 }
 
-/** 새 슬라이드를 보고 있는 장 바로 뒤에 넣고 그 장으로 간다. 뒷표지를 보고 있으면 뒷표지 앞에 넣는다. */
-async function addSlide(layout, content) {
-	const backCoverPosition = state.deck.slides.length - 1;
-	const position = Math.min(state.index + 1, backCoverPosition);
+/** 새 슬라이드를 넣고 그 장으로 간다. 자리를 주지 않으면 보고 있는 장 바로 뒤다(뒷표지를 보고 있으면 뒷표지 앞). */
+async function addSlide(layout, content, position = positionAfter(state.deck.slides, state.index)) {
 	const added = await mutate((etag) => api.addSlide(etag, { layout, content, position }), (slide) => {
 		state.deck.slides = insertSlide(state.deck.slides, slide);
 		state.index = slide.position;
@@ -667,15 +665,25 @@ function changeSlot(change) {
 	render();
 }
 
-/** 지금 패널이 가리키는 자리에 이 이미지를 넣는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만들고, 레이아웃을 바꾸는 중이면 그 사진을 넣어 바꾼다. */
+/**
+ * 지금 패널이 가리키는 자리에 이 이미지를 넣는다. 올린 사진을 누른 것과 무료 소재의 [넣기]가 모두 여기로 온다.
+ * - 새 장을 만드는 중이면 그 사진으로 슬라이드를 만들고, 레이아웃을 바꾸는 중이면 그 사진을 넣어 바꾼다
+ * - 지금 장에 사진 칸이 없으면 그 사진이 든 사진 꽉 장을 바로 뒤에 만든다. 장과 사진이 요청 하나라서,
+ *   서버가 거절하면(412, 그 사이 지워진 사진 등) 아무것도 생기지 않고 평소처럼 다시 읽고 이유를 알린다(mutate)
+ */
 function placeImage(imageId) {
-	const { create, change, field } = state.panel;
+	const { create, change, field, slideId } = state.panel;
 	if (create) {
 		addSlide(create.layout, newContent(create.layout, create.text, { imageId }));
 		return;
 	}
 	if (change) {
 		applyLayoutChange({ ...change, content: setImage(change.content, 'image', { imageId }) });
+		return;
+	}
+	const photoSlide = photoSlideAfter(state.deck.slides, slideId, imageId);
+	if (photoSlide) {
+		addSlide(photoSlide.layout, photoSlide.content, photoSlide.position);
 		return;
 	}
 	const slide = panelSlide();
@@ -719,10 +727,10 @@ const panelActions = {
 		renderPanel();
 	},
 
-	// 사진을 누르면 지금 칸에 넣고 패널을 닫는다. 새 장을 만드는 중이면 그 사진으로 슬라이드를 만든다.
+	// 사진을 누르면 지금 칸에 넣고 패널을 닫는다. 새 장을 만드는 중이거나 지금 장에 사진 칸이 없으면 그 사진으로 슬라이드를 만든다.
 	pick: (event, imageId) => {
 		if (!hasImageTarget()) {
-			toast('이 장에는 사진 칸이 없어요.');
+			toast('사진을 넣을 장을 찾지 못했어요. 이미지 창을 닫고 다시 열어 주세요.');
 			return;
 		}
 		closeDialog(event, 'picked');
@@ -745,9 +753,10 @@ const panelActions = {
 	},
 };
 
-// 패널이 사진을 넣을 자리를 가리키고 있는가(새 장을 만드는 중이거나, 레이아웃을 바꾸는 중이거나, 지금 장에 이미지 칸이 있다).
+// 고른 사진이 갈 곳이 있는가: 새 장을 만드는 중이거나, 레이아웃을 바꾸는 중이거나, 패널을 연 장이 그대로 있다
+// (그 장에 사진 칸이 없으면 바로 뒤에 사진 꽉 장을 만든다). 패널을 연 사이에 그 장이 없어졌을 때만 false다.
 function hasImageTarget() {
-	return state.panel !== null && (state.panel.create !== null || state.panel.change !== null || state.panel.field !== null);
+	return state.panel !== null && (state.panel.create !== null || state.panel.change !== null || panelSlide() !== null);
 }
 
 // ── 무료 소재(Pixabay): 검색 → 크게 보기 → 넣기 ──
@@ -932,10 +941,15 @@ async function previewStockPhoto(photo) {
 			panelDialog().close('picked');
 			placeImage(image.id);
 		}
+		else if (!closed) {
+			// 가져오는 사이에 넣을 장이 없어졌다. "가져오는 중"에 멈춰 있지 않게 다시 그린다(넣을 수 없다는 문장이 보인다).
+			flow.step = 'idle';
+			draw();
+		}
 	}
 
 	draw();
-	// 창이 열리면 주된 행동([넣기])에 포커스를 둔다. 넣을 칸이 없어 꺼져 있으면 [닫기]에 남는다.
+	// 창이 열리면 주된 행동([넣기])에 포커스를 둔다. 넣을 장이 없어져 꺼져 있으면 [닫기]에 남는다.
 	host.querySelector('[data-key="insert"]:not(:disabled)')?.focus();
 	await dialogClosed;
 }

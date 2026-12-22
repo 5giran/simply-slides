@@ -302,7 +302,8 @@ function stockTile(photo, actions) {
  * @param flow { step: 'idle' | 'working' | 'failed', message, canInsert }
  *   - working: 가져오는 중. 버튼을 끈다(같은 사진을 연달아 누르지 못한다)
  *   - failed: message에 이유가 있다. 다시 누를 수 있다
- *   - canInsert: 지금 장에 사진을 넣을 칸이 있는가. 없으면 넣을 수 없다고 알리고 버튼을 끈다
+ *   - canInsert: 사진을 넣을 곳이 있는가(지금 장의 칸, 칸이 없는 장이면 바로 뒤의 새 사진 꽉 장).
+ *     고르는 사이에 그 장이 없어졌을 때만 false다. 넣을 수 없다고 알리고 버튼을 끈다
  * @param actions { insert() }
  */
 export function stockPreviewView(photo, { step, message = null, canInsert }, actions) {
@@ -329,7 +330,7 @@ export function stockPreviewView(photo, { step, message = null, canInsert }, act
 
 function previewNote(author, { step, message, canInsert }) {
 	if (!canInsert) {
-		return '이 장에는 사진 칸이 없어요. [새 장]에서 사진 꽉이나 사진+글을 고르면 넣을 수 있어요.';
+		return '사진을 넣을 장을 찾지 못했어요. 이 창과 이미지 창을 닫고 다시 열어 주세요.';
 	}
 	if (step === 'failed') {
 		return message;

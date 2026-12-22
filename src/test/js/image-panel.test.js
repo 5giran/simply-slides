@@ -144,10 +144,22 @@ test('올린 사진이 없으면 그렇다고 알려 준다', () => {
 	assert.ok(texts(imagePanelView(model({ images: [] }), actions)).includes('아직 올린 사진이 없어요.'));
 });
 
-test('이미지 칸이 없는 장에서는 넣을 곳이 없다고 알려 준다', () => {
+test('사진 칸이 없는 장에서는 사진을 고르면 바로 뒤에 사진 꽉 장이 만들어진다고 알려 준다', () => {
 	const tree = imagePanelView(model({ slide: slideOf('STATEMENT', { text: '문장' }) }), actions);
 
+	assert.ok(texts(tree).includes('이 장에는 사진 칸이 없어요. 사진을 고르면 바로 뒤에 사진 꽉 장이 만들어져요.'));
+});
+
+test('무료 소재를 보는 중에도 그 안내는 계속 보인다', () => {
+	const tree = imagePanelView(model({ slide: slideOf('BIG_NUMBER', { number: '87%' }), stockOpen: true }), actions);
+
 	assert.ok(texts(tree).some((text) => text.startsWith('이 장에는 사진 칸이 없어요.')));
+});
+
+test('사진 칸이 있는 장에서는 그 안내가 없다', () => {
+	const tree = imagePanelView(model({ slide: slideOf('FULL_PHOTO', { image: { imageId: 1 } }), field: 'image' }), actions);
+
+	assert.equal(texts(tree).some((text) => text.startsWith('이 장에는 사진 칸이 없어요.')), false);
 });
 
 test('새 장에 넣을 사진을 고르는 중이면 그렇게 알려 준다', () => {
