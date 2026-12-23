@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
-import { ApiError, editApi, errorMessage, imageInUseMessage } from '../../main/resources/static/js/api.js';
+import { ApiError, createDraft, editApi, errorMessage, imageInUseMessage } from '../../main/resources/static/js/api.js';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -98,6 +98,49 @@ test('가져오기가 거절되면 서버가 알려 준 Retry-After(초)를 에�
 		assert.ok(error instanceof ApiError);
 		assert.deepEqual([error.status, error.code, error.retryAfter], [503, 'STOCK_UNAVAILABLE', 10]);
 		assert.doesNotMatch(errorMessage(error), /STOCK_UNAVAILABLE|503/);
+		return true;
+	});
+});
+
+// ── 메모 초안 ──
+
+test('메모 초안은 POST /api/decks/draft에 메모만 담아 보낸다(덱을 새로 만드는 요청이라 편집 토큰이 없다)', async () => {
+	const created = { editToken: 'edit-token', shareToken: 'share-token', deck: { title: '동아리 박람회 회고' } };
+	const calls = fakeFetch(201, { body: created, headers: { ETag: '"0"' } });
+
+	const { data } = await createDraft('첫 줄\n둘째 줄', 30_000);
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, 'POST');
+	assert.equal(calls[0].path, '/api/decks/draft');
+	assert.deepEqual(calls[0].headers, { 'Content-Type': 'application/json' });
+	assert.equal(calls[0].body, JSON.stringify({ memo: '첫 줄\n둘째 줄' }));
+	assert.deepEqual(data, created);
+});
+
+test('메모 초안이 거절되면 이유(code)와 서버가 알려 준 Retry-After(초)를 에러에 담는다', async () => {
+	fakeFetch(503, { body: { code: 'DRAFT_TIMEOUT' }, headers: { 'Retry-After': '10' } });
+
+	await assert.rejects(createDraft('메모', 30_000), (error) => {
+		assert.ok(error instanceof ApiError);
+		assert.deepEqual([error.status, error.code, error.retryAfter], [503, 'DRAFT_TIMEOUT', 10]);
+		return true;
+	});
+});
+
+test('메모 초안은 기다리는 시간이 지나면 그만 기다리고, 서버에 닿지 못한 것과 같게 알린다', async () => {
+	// 답하지 않는 서버. 요청에 붙은 신호가 그만두라고 할 때만 끝난다(진짜 fetch와 같다).
+	globalThis.fetch = (path, { signal }) => new Promise((resolve, reject) => {
+		const keepAlive = setTimeout(resolve, 5000);
+		signal.addEventListener('abort', () => {
+			clearTimeout(keepAlive);
+			reject(signal.reason);
+		});
+	});
+
+	await assert.rejects(createDraft('메모', 20), (error) => {
+		assert.ok(error instanceof ApiError);
+		assert.equal(error.status, 0);
 		return true;
 	});
 });

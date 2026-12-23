@@ -856,3 +856,21 @@ button.image-tile {
 		min-height: 48px;
 	}
 }
+
+/* ── 홈: 메모로 시작하기 ── */
+/* 메모 칸. 글자 크기는 .input 그대로 16px이다(iOS가 입력 칸에 들어갈 때 화면을 확대하지 않는 크기). 여기서 줄이지 않는다.
+   크기는 세로로만 바꿀 수 있다(가로로 늘리면 창 밖으로 나간다). */
+.memo-draft__input {
+	resize: vertical;
+}
+
+/* 만드는 중이라는 말과 안 된 이유. 사진을 올리지 못한 이유(.image-notice)와 같은 모양이다.
+   요소는 글자가 없을 때도 화면에 있고(읽기 프로그램은 있던 요소의 글자가 바뀔 때 읽는다), 그때는 높이가 없다. */
+.memo-draft__status:not(:empty) {
+	margin-top: var(--space-1);
+	padding: var(--space-1) var(--space-2);
+	border: 1px dashed var(--line);
+	border-radius: var(--radius);
+	color: var(--text);
+	font-size: 14px;
+}

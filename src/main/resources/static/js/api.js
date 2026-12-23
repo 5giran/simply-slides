@@ -15,7 +15,7 @@ export class ApiError extends Error {
 
 }
 
-async function request(method, path, { token, ifMatch, body } = {}) {
+async function request(method, path, { token, ifMatch, body, signal } = {}) {
 	const headers = {};
 	if (token) {
 		headers.Authorization = `Bearer ${token}`;
@@ -34,9 +34,11 @@ async function request(method, path, { token, ifMatch, body } = {}) {
 			headers,
 			body: body === undefined ? undefined : JSON.stringify(body),
 			referrerPolicy: 'no-referrer',
+			signal,
 		});
 	}
 	catch {
+		// 연결하지 못했거나, signal이 그만두라고 했다(기다리는 시간이 지남).
 		throw new ApiError(0);
 	}
 	if (!response.ok) {
@@ -84,6 +86,15 @@ export async function putFile(uploadUrl, blob) {
 /** 덱 만들기. 응답의 편집 토큰·공유 토큰 원문은 이때 한 번만 온다. */
 export function createDeck(title, coverTitle) {
 	return request('POST', '/api/decks', { body: { title, coverTitle } });
+}
+
+/**
+ * 메모로 덱 초안 만들기. 응답은 덱 만들기와 같은 모양이고, 토큰 원문도 이때 한 번만 온다.
+ * 서버가 LLM을 부르고 끝까지 기다렸다 답하는 요청이다. 화면은 waitMs까지만 기다린다(값은 memo-draft.js).
+ * 그만 기다려도 서버의 요청은 끝까지 간다. 그 사이에 덱이 만들어졌다면 화면은 그 덱의 토큰을 받지 못한다.
+ */
+export function createDraft(memo, waitMs) {
+	return request('POST', '/api/decks/draft', { body: { memo }, signal: AbortSignal.timeout(waitMs) });
 }
 
 /** 공유 조회(읽기 전용). 브라우저 캐시가 ETag를 기억했다가 If-None-Match로 다시 묻는다(바뀌지 않았으면 304). */
