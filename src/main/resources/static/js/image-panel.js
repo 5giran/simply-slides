@@ -89,7 +89,7 @@ export function unusedFailures(images, slides) {
  * 패널의 내용(트리).
  *
  * @param model.slide 사진을 넣을 슬라이드. 새 장에 넣을 사진을 고르는 중이면 null
- * @param model.field 사진을 넣을 칸의 경로('image', 'members.1.image'). 이 장에 이미지 칸이 없으면 null
+ * @param model.field 사진을 넣을 칸의 경로('image', 'members.1.image'). 이 장에 이미지 칸이 없으면 null(고른 사진으로 새 사진 꽉 장을 만든다)
  * @param model.creating 새 장에 넣을 사진을 고르는 중이면 그 레이아웃의 이름
  * @param model.changing 레이아웃을 바꾸려고 사진을 고르는 중이면 바뀔 레이아웃의 이름
  * @param model.images, model.uploads, model.failures panelItems와 같다
@@ -105,7 +105,8 @@ export function imagePanelView({ slide = null, field = null, creating = null, ch
 	return h('div', { class: 'image-panel__body' }, [
 		creating && h('p', { class: 'dialog__text' }, [`${creating} 장에 넣을 사진을 골라 주세요. 고르면 새 장이 만들어져요.`]),
 		changing && h('p', { class: 'dialog__text' }, [`${changing} 레이아웃으로 바꾸려면 사진이 필요해요. 고르면 그 사진으로 바뀌어요.`]),
-		slide && kind === null && h('p', { class: 'dialog__text' }, ['이 장에는 사진 칸이 없어요. [새 장]에서 사진 꽉이나 사진+글을 고르면 사진을 넣을 수 있어요.']),
+		// 사진 칸이 없는 장: 고른 사진으로 사진 꽉 장을 바로 뒤에 만든다(deck-ops.js photoSlideAfter). 무료 소재를 보는 중에도 보인다.
+		slide && kind === null && h('p', { class: 'dialog__text' }, ['이 장에는 사진 칸이 없어요. 사진을 고르면 바로 뒤에 사진 꽉 장이 만들어져요.']),
 		kind === 'member' && memberButtons(slide, field, actions),
 		slot && !stockOpen && adjustment(slide, kind, slot, byId, actions),
 		h('div', { class: 'button-row' }, [
@@ -172,7 +173,7 @@ function adjustment(slide, kind, slot, byId, actions) {
 	]);
 }
 
-// 쓸 수 있는 사진 한 장. 누르면 지금 칸에 들어간다. 지금 칸에 든 사진에는 표시를 한다.
+// 쓸 수 있는 사진 한 장. 누르면 지금 칸에 들어간다(칸이 없는 장이면 새 사진 꽉 장이 된다). 지금 칸에 든 사진에는 표시를 한다.
 // 길게 누르면(키보드는 Delete) 지운다. 어느 이미지인지는 data-image-id로 찾는다.
 function imageTile({ key, image }, slot, actions) {
 	const sources = imageSources(image, 'cover', 33); // 3열 격자: 화면 폭의 1/3

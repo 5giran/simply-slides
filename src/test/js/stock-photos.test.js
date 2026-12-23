@@ -345,11 +345,11 @@ test('실패하면 이유를 보여 주고 다시 누를 수 있다', () => {
 	assert.equal(buttons(tree)[0].attrs.disabled, false);
 });
 
-test('사진을 넣을 칸이 없는 장에서는 넣을 수 없다고 알리고 [넣기]를 끈다', () => {
+test('사진을 넣을 장이 없어졌으면(고르는 사이에 지워짐) 넣을 수 없다고 알리고 [넣기]를 끈다', () => {
 	const tree = stockPreviewView(photo(1), { ...idle, canInsert: false }, actions);
 
 	assert.equal(buttons(tree)[0].attrs.disabled, true);
-	assert.ok(texts(tree).some((text) => text.startsWith('이 장에는 사진 칸이 없어요.')));
+	assert.ok(texts(tree).some((text) => text.startsWith('사진을 넣을 장을 찾지 못했어요.')));
 });
 
 // ── Pixabay가 준 글자와 주소 ──
