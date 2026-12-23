@@ -48,6 +48,11 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	@Query("update Deck d set d.editTokenHash = :editTokenHash where d.id = :id")
 	int updateEditTokenHash(long id, String editTokenHash);
 
+	// 공유 토큰도 같다. 예전 공유 링크는 이 UPDATE가 커밋된 뒤의 조회부터 404다(예전 해시는 어디에도 남기지 않는다).
+	@Modifying
+	@Query("update Deck d set d.shareTokenHash = :shareTokenHash where d.id = :id")
+	int updateShareTokenHash(long id, String shareTokenHash);
+
 	// 슬라이드, 덱 이미지, PDF 작업은 FK의 ON DELETE CASCADE로 DB가 함께 지운다.
 	@Modifying
 	@Query("delete from Deck d where d.id = :id and d.version = :expectedVersion")

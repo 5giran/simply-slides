@@ -41,6 +41,9 @@ class DeckController {
 	record NewEditToken(String editToken) {
 	}
 
+	record NewShareToken(String shareToken) {
+	}
+
 	private final DeckService deckService;
 
 	private final DeckReader deckReader;
@@ -81,6 +84,12 @@ class DeckController {
 	@PostMapping("/api/deck/edit-token")
 	NewEditToken rotateEditToken(@AuthenticationPrincipal Deck deck) {
 		return new NewEditToken(deckService.rotateEditToken(deck.getId()));
+	}
+
+	// 편집 토큰이 있어야 한다(/api/deck/** 는 인증 필수). 공유 링크만 받은 사람은 그 링크를 끊을 수 없다.
+	@PostMapping("/api/deck/share-token")
+	NewShareToken rotateShareToken(@AuthenticationPrincipal Deck deck) {
+		return new NewShareToken(deckService.rotateShareToken(deck.getId()));
 	}
 
 }

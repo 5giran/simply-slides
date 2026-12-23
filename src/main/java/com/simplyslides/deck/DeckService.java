@@ -105,4 +105,16 @@ public class DeckService {
 		return editToken;
 	}
 
+	/**
+	 * 공유 링크를 새로 만든다. 새 토큰의 원문은 이 응답으로 한 번만 나가고, DB에는 해시만 남는다.
+	 * 덱 내용이 바뀐 것이 아니라서 덱 버전은 올리지 않는다. 버전을 올리면 열려 있는 편집 화면의 다음 저장이 412가 된다.
+	 * 두 기기가 동시에 부르면 나중에 커밋된 쪽의 링크만 남는다.
+	 */
+	@Transactional
+	public String rotateShareToken(long deckId) {
+		String shareToken = Tokens.generate();
+		deckRepository.updateShareTokenHash(deckId, Tokens.sha256Hex(shareToken));
+		return shareToken;
+	}
+
 }
