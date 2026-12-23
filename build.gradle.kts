@@ -30,6 +30,9 @@ dependencies {
 	implementation("software.amazon.awssdk:s3")
 	implementation("com.sksamuel.scrimage:scrimage-core:4.6.11")
 	implementation("com.sksamuel.scrimage:scrimage-webp:4.6.11")
+	// LLM 연결(메모 초안). 버전은 start.spring.io가 Spring Boot 4.2.0에 주는 값이다(docs/stack.md "LLM 연결").
+	implementation(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
+	implementation("org.springframework.ai:spring-ai-starter-model-openai")
 	runtimeOnly("com.mysql:mysql-connector-j")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")

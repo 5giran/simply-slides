@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 ## 프로젝트 개요
-- 한 문장 정의: 휴대폰으로 (AI만큼) 빠르게 직접 만드는 발표자료.
+- 한 문장 정의: 휴대폰으로 빠르게 직접 만드는 발표자료.
 - 차별점: 발표를 잘하는 사람의 구성 원칙(한 페이지에 하나의 강조, 발표를 위한 구성)을 서비스 규칙으로 강제한다. 이미지는 메시지를 받치는 재료다.
 
 ## 명세 (작업 전에 해당 문서를 읽는다)
@@ -27,6 +27,7 @@
 - Gradle (Kotlin DSL), Spring Data JPA, MySQL 8.4 LTS (`mysql:8.4` 고정)
 - Flyway (`flyway-mysql` 포함), Spring Security
 - Redis(캐시, 요청 횟수 제한), S3 호환 스토리지(Cloudflare R2, 로컬·테스트는 MinIO), Gotenberg(PDF 렌더링 컨테이너)
+- LLM 연결: Spring AI(OpenAI), 모델 ID는 설정값. 로컬·테스트·부하 측정은 가짜 서버
 - 테스트: JUnit 5 + Testcontainers (MySQL, Redis, MinIO, Gotenberg)
 - 운영: Docker / docker compose, GitHub Actions(빌드·테스트·배포, 이미지는 GHCR), AWS Lightsail 4GB(서울) 1대, Nginx(리버스 프록시·HTTPS), Cloudflare(DNS·프록시), Actuator
 - 프론트: 프레임워크 없이 HTML + CSS + JS(ES 모듈), 빌드 단계 없음, Spring 정적 리소스로 배포
@@ -37,7 +38,7 @@
 - 슬라이드 글자는 항상 텍스트로 다룬다(HTML로 해석하지 않는다).
 - 비싼 작업(이미지 처리, PDF 렌더링, 외부 호출)은 동시 실행 수·대기열·타임아웃 상한 없이 만들지 않는다.
 - 덱 조회는 슬라이드 수와 무관하게 쿼리 수가 일정해야 한다(N+1 금지).
-- 외부 API(Pixabay)는 테스트·부하 측정에서 가짜 서버로 대신한다.
+- 외부 API(Pixabay, LLM)는 테스트·부하 측정에서 가짜 서버로 대신한다.
 - 화면과 디자인은 docs/spec.md의 화면·디자인 규칙을 따른다. AI가 임의로 디자인을 정하지 않는다.
 
 ## 작업 원칙
