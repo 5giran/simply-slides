@@ -45,6 +45,12 @@ test('요소마다 다른 모양은 허용 목록의 CSS 변수로만, 값을 �
 	assert.deepEqual(element.attributes, { class: 'photo' });
 });
 
+test('입력 칸을 줄여 그릴 비율은 숫자로만 넣는다', () => {
+	const element = toDom(h('textarea', { class: 'slot-input', cssVars: { '--input-scale': 0.73125 } }, []), fakeDocument());
+
+	assert.deepEqual(element.style.properties, { '--input-scale': '0.73125' });
+});
+
 test('허용 목록에 없는 CSS 속성이나 변수는 거부한다', () => {
 	for (const name of ['background', 'background-image', '--anything', 'position', '__proto__']) {
 		assert.throws(() => toDom(h('div', { cssVars: { [name]: '#000000' } }, []), fakeDocument()), name);
@@ -55,6 +61,7 @@ test('CSS 변수의 값은 #rrggbb 색이나 숫자만 받는다', () => {
 	const bad = {
 		'--image-color': ['red', '#fff', 'url(https://evil.example/x)', '#000000; background: url(https://evil.example/x)', 0],
 		'--image-x': ['0', '10px', 'calc(1px)', NaN, Infinity, null],
+		'--input-scale': ['0.5', '0.5; position: fixed', NaN, null],
 	};
 	for (const [name, values] of Object.entries(bad)) {
 		for (const value of values) {

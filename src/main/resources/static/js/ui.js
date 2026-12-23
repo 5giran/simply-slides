@@ -339,71 +339,19 @@ export function onLongPress(container, selector, handler) {
 	}, true);
 }
 
-// ── 화면 배율: 입력하는 동안 커진 화면을 되돌리기 ──
+// ── 슬라이드 위의 입력 칸: 화면이 커지지 않는 글자 크기 ──
 // iPhone(WebKit)은 글자가 16px보다 작은 입력 칸에 포커스가 가면 화면을 키우고, 입력이 끝나도 되돌리지 않는다.
-// 커지는 것은 그대로 둔다(작은 글자를 고칠 때 도움이 된다). 입력이 끝났을 때 고치기 전 배율로 되돌린다.
+// 그래서 글자가 작은 칸의 입력 칸은 글자를 16px로 두고, 칸의 글자와 같은 크기로 보이게 줄여 그린다(slide.css .slot-input--small).
 
-// 배율이 이 값 이상이면 커진 것으로 본다. 1이 원래 크기이고, 1에서 아주 조금 벗어난 값은 원래 크기로 친다.
-const ZOOMED_SCALE = 1.01;
-// 입력이 끝난 뒤 배율을 보기까지 기다리는 시간. 다른 칸을 눌러 옮겨 간 것이면 그 사이에 새 입력 칸이 생긴다.
-const ZOOM_CHECK_DELAY_MS = 100;
-// 되돌리려고 건 배율 상한을 푸는 시간. 그 뒤에는 손가락으로 벌리는 확대가 전처럼 된다.
-const ZOOM_RESET_HOLD_MS = 300;
-
-let zoomBeforeEditing = null; // 고치기 시작할 때의 배율. 고치는 중이 아니면 null
-let zoomResetTimer = null;
-
-/** 지금 화면 배율. 손가락으로 벌렸거나 브라우저가 입력 칸에 맞춰 키운 값이다(브라우저 메뉴의 확대·축소는 여기에 잡히지 않는다). */
-function pageZoom() {
-	return window.visualViewport?.scale ?? 1;
-}
+// 입력 칸에서 화면이 커지지 않는 가장 작은 글자 크기(px). slide.css의 .slot-input--small과 같은 값이다.
+const INPUT_FONT_PX = 16;
 
 /**
- * 입력이 끝났을 때 화면 배율을 되돌려야 하는가: 고치기 전에는 원래 크기였고 지금은 커져 있다.
- * 고치기 전에 이미 손으로 키워 둔 화면은 건드리지 않는다(되돌릴 수 있는 배율은 원래 크기 하나뿐이다).
+ * 글자 크기가 fontPx인 칸에 놓는 입력 칸을 얼마로 줄여 그릴지. 1이면 줄이지 않는다(글자가 16px 이상이거나 크기를 읽지 못했다).
+ * 브라우저 종류를 보지 않는다. 화면을 키우지 않는 브라우저에서도 같은 모양으로 그린다.
  */
-export function shouldRestoreZoom(before, now) {
-	return before < ZOOMED_SCALE && now >= ZOOMED_SCALE;
-}
-
-/**
- * 이 입력 칸을 고치는 동안 커진 화면을, 입력이 끝나면(blur) 고치기 전 배율로 되돌린다. 포커스를 주기 전에 부른다.
- * 커지지 않는 브라우저(PC, Android)에서는 배율이 그대로라 아무 일도 일어나지 않는다.
- *
- * @param stillEditing () => 포커스가 다른 입력 칸으로 옮겨 가 계속 고치는 중인가. 그러면 되돌리지 않고 그 칸이 끝날 때 다시 본다
- *   (칸을 옮길 때마다 화면이 줄었다 커지지 않게)
- */
-export function restoreZoomAfterEditing(input, stillEditing) {
-	if (zoomBeforeEditing === null) {
-		zoomBeforeEditing = pageZoom();
-	}
-	input.addEventListener('blur', () => {
-		setTimeout(() => {
-			if (zoomBeforeEditing === null || stillEditing()) {
-				return;
-			}
-			const before = zoomBeforeEditing;
-			zoomBeforeEditing = null;
-			if (shouldRestoreZoom(before, pageZoom())) {
-				resetZoom();
-			}
-		}, ZOOM_CHECK_DELAY_MS);
-	}, { once: true });
-}
-
-// 화면 배율을 원래 크기로 되돌린다. 배율을 직접 정하는 API는 없어서, viewport의 배율 상한(maximum-scale)을 잠깐 1로 건다.
-// 브라우저는 viewport 설정이 바뀌면 배율을 다시 맞춘다. 곧 원래 설정으로 돌려놓으므로 손가락 확대를 막지 않는다.
-function resetZoom() {
-	const viewport = document.querySelector('meta[name="viewport"]');
-	if (!viewport || zoomResetTimer !== null) {
-		return;
-	}
-	const content = viewport.getAttribute('content');
-	viewport.setAttribute('content', `${content}, maximum-scale=1`);
-	zoomResetTimer = setTimeout(() => {
-		viewport.setAttribute('content', content);
-		zoomResetTimer = null;
-	}, ZOOM_RESET_HOLD_MS);
+export function inputScale(fontPx) {
+	return fontPx > 0 && fontPx < INPUT_FONT_PX ? fontPx / INPUT_FONT_PX : 1;
 }
 
 /** 확인을 묻는다. danger면 확인 버튼이 빨강이고(삭제), 처음 포커스는 안전한 쪽(취소)에 둔다. */
