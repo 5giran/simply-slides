@@ -25,7 +25,8 @@ function view({ status }) {
 	if (status === 'not-found') {
 		return h('main', { class: 'notice' }, [
 			h('h1', { class: 'dialog__title' }, ['발표자료를 찾을 수 없어요']),
-			h('p', { class: 'dialog__text' }, ['링크가 잘못되었거나 발표자료가 지워졌어요.']),
+			// 공유 링크를 새로 만들어 끊긴 예전 링크도 여기로 온다(서버는 없는 링크와 구분하지 않는다).
+			h('p', { class: 'dialog__text' }, ['링크가 바뀌었거나 발표자료가 지워졌어요. 만든 사람에게 새 링크를 받아 주세요.']),
 			h('a', { class: 'button', href: '/' }, [icon('home'), h('span', { class: 'button__label' }, ['홈으로'])]),
 		]);
 	}

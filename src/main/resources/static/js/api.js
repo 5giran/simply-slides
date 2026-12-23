@@ -83,7 +83,7 @@ export async function putFile(uploadUrl, blob) {
 	}
 }
 
-/** 덱 만들기. 응답의 편집 토큰·공유 토큰 원문은 이때 한 번만 온다. */
+/** 덱 만들기. 응답의 편집 토큰·공유 토큰 원문은 이때 한 번만 온다(공유 토큰은 편집 화면에서 새로 만들 수 있다). */
 export function createDeck(title, coverTitle) {
 	return request('POST', '/api/decks', { body: { title, coverTitle } });
 }
@@ -113,6 +113,8 @@ export function editApi(token) {
 		getDeck: () => request('GET', '/api/deck', { token }),
 		renameDeck: (etag, title) => request('PATCH', '/api/deck', { token, ifMatch: etag, body: { title } }),
 		rotateEditToken: () => request('POST', '/api/deck/edit-token', { token }),
+		// 공유 링크 새로 만들기. 덱 버전을 올리지 않으므로 If-Match가 없다. 새 공유 토큰 원문은 이 응답에 한 번만 온다.
+		rotateShareToken: () => request('POST', '/api/deck/share-token', { token }),
 		addSlide: (etag, slide) => request('POST', '/api/deck/slides', { token, ifMatch: etag, body: slide }),
 		replaceSlide: (etag, slideId, slide) => request('PUT', `/api/deck/slides/${slideId}`, { token, ifMatch: etag, body: slide }),
 		deleteSlide: (etag, slideId) => request('DELETE', `/api/deck/slides/${slideId}`, { token, ifMatch: etag }),

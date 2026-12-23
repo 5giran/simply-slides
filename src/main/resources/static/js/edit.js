@@ -2,9 +2,9 @@
 // 상태 객체 하나(state)와 그리기 함수 하나(view). 상태를 바꾼 뒤 render()를 부르면 화면 전체를 다시 그린다.
 // 편집 토큰은 주소의 # 뒤에서 읽어 메모리에만 두고, Authorization 헤더로만 보낸다.
 
-import { ApiError, editApi, errorMessage, imageInUseMessage } from './api.js';
+import { ApiError, editApi, errorMessage, getSharedDeck, imageInUseMessage } from './api.js';
 import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, removeSlide, replaceSlide } from './deck-ops.js';
-import { findDeck, forgetDeck, rememberDeck, replaceEditToken } from './deck-store.js';
+import { findDeck, forgetDeck, forgetShareToken, rememberDeck, rememberShareToken, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
 import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
 import { imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
@@ -15,6 +15,7 @@ import {
 	layoutChangeTargets, layoutName, newContent, setField, setImage,
 } from './slide-content.js';
 import { openPlayer } from './player.js';
+import { isDeadShareLink, shareLinkChoice } from './share-link.js';
 import { slideTree } from './slide-render.js';
 import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
@@ -1095,22 +1096,18 @@ function editLink() {
 	return `${location.origin}/e#${state.token}`;
 }
 
+function shareLink(shareToken) {
+	return `${location.origin}/p/${shareToken}`;
+}
+
 async function openExport() {
-	// 공유 토큰은 덱을 만든 응답에만 들어 있어서, 이 기기에서 만든 덱만 공유 링크를 안다(서버에는 해시만 있다).
 	const shareToken = findDeck(state.token)?.shareToken;
-	const answer = await openDialog({
+	const dialogClosed = openDialog({
 		title: '내보내기',
 		sheet: true,
 		body: [
 			h('div', { class: 'dialog__list' }, [
-				button({
-					icon: 'link',
-					label: '공유 링크 복사',
-					note: shareToken ? '읽기 전용' : '이 덱을 만든 기기에서만 복사할 수 있어요',
-					class: 'button--wide',
-					disabled: !shareToken,
-					onclick: () => copyLink(`${location.origin}/p/${shareToken}`, '공유 링크'),
-				}),
+				shareLinkButton(shareToken),
 				button({ icon: 'file', label: 'PDF', note: '지금 내용으로 만들어요', class: 'button--wide', onclick: (event) => closeDialog(event, 'pdf') }),
 				button({ icon: 'copy', label: '편집 링크 복사', class: 'button--wide', onclick: (event) => copyLink(editLink(), '편집 링크', event.currentTarget) }),
 				button({ icon: 'refresh', label: '편집 링크 새로 만들기', class: 'button--wide', onclick: (event) => closeDialog(event, 'rotate') }),
@@ -1118,12 +1115,99 @@ async function openExport() {
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
+	if (shareToken) {
+		dropDeadShareLink(state.token, shareToken);
+	}
+	const answer = await dialogClosed;
 	if (answer === 'rotate') {
 		await rotateEditLink();
+	}
+	else if (answer === 'share') {
+		await createShareLink();
 	}
 	else if (answer === 'pdf') {
 		await exportPdf();
 	}
+}
+
+// ── 공유 링크: 복사하거나 새로 만든다 ──
+// 공유 토큰 원문은 그것을 만든 응답에만 들어 있다(서버에는 해시만 있다). 이 기기가 기억하면 복사, 모르면 새로 만들기다.
+
+function shareLinkButton(shareToken) {
+	const { action, label, note } = shareLinkChoice(shareToken);
+	return button({
+		icon: 'link',
+		label,
+		note,
+		class: 'button--wide',
+		'data-share-link': true,
+		onclick: action === 'copy' ? () => copyLink(shareLink(shareToken), '공유 링크') : (event) => closeDialog(event, 'share'),
+	});
+}
+
+// 다른 기기에서 공유 링크를 새로 만들었으면 이 기기가 기억한 링크는 끊겼다(서버는 404). 그때는 잊고 버튼을 "새로 만들기"로 바꾼다.
+// 창은 이 확인을 기다리지 않고 먼저 연다. 확인은 왕복 한 번이고, 그 사이에는 기억한 링크의 복사 버튼이 보인다.
+async function dropDeadShareLink(editToken, shareToken) {
+	try {
+		await getSharedDeck(shareToken);
+	}
+	catch (error) {
+		if (!isDeadShareLink(error)) {
+			return; // 연결이 끊겼거나 서버가 답하지 못했다. 살아 있는지 모르므로 그대로 둔다.
+		}
+		forgetShareToken(editToken);
+		const shown = document.querySelector('dialog [data-share-link]');
+		if (shown) {
+			// 키보드로 쓰는 사람이 자리를 잃지 않게, 바뀐 버튼에 포커스를 넘긴다.
+			const hadFocus = shown === document.activeElement;
+			const next = toDom(shareLinkButton(undefined));
+			shown.replaceWith(next);
+			if (hadFocus) {
+				next.focus();
+			}
+		}
+	}
+}
+
+// 만드는 요청이 가 있는 동안 또 만들면, 먼저 온 응답의 링크가 나중 요청으로 끊긴다.
+let creatingShareLink = false;
+
+// 공유 링크 새로 만들기: 서버가 저장된 해시를 바꾸는 순간 예전 공유 링크는 열리지 않는다.
+// 편집 토큰과 덱 버전은 그대로라서, 보내는 중인 수정을 기다리지 않는다.
+async function createShareLink() {
+	if (creatingShareLink) {
+		toast('공유 링크를 만들고 있어요.');
+		return;
+	}
+	const confirmed = await confirmDialog({
+		title: '공유 링크를 새로 만들까요?',
+		message: '이 기기는 지금의 공유 링크를 몰라서 새로 만들어야 해요. 지금까지의 공유 링크는 바로 열리지 않게 돼요.',
+		okLabel: '새로 만들기',
+		okIcon: 'refresh',
+	});
+	if (!confirmed || creatingShareLink) {
+		return;
+	}
+	creatingShareLink = true;
+	let created;
+	try {
+		({ data: created } = await api.rotateShareToken());
+	}
+	catch (error) {
+		if (error instanceof ApiError && error.status === 401) {
+			state.status = 'invalid-token';
+			render();
+			return;
+		}
+		toast(errorMessage(error));
+		return;
+	}
+	finally {
+		creatingShareLink = false;
+	}
+	rememberShareToken(state.token, created.shareToken);
+	// 서버 응답을 기다린 뒤라 브라우저가 복사를 거절할 수 있다. 그때는 copyLink가 공유 창이나 직접 복사하는 창을 보여 준다.
+	await copyLink(shareLink(created.shareToken), '새 공유 링크');
 }
 
 // ── PDF 내보내기: 누름 → 만드는 중 → 내려받기 ──
