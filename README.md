@@ -6,7 +6,7 @@
 
 시작하는 창구는 둘이다. **직접 만들기**는 빈 덱에서 한 장씩 만들고, **메모로 시작하기**는 써 둔 메모를 붙여 넣어 초안을 받는다. 내용은 사용자가 쓰고 AI는 구성만 한다. 메모를 장으로 나누고, 레이아웃을 고르고, 강조할 곳을 정하고, 문장을 줄인다.
 
-**[서비스 열기](https://slides.5giran.com)** · **[예시 덱 보기](https://slides.5giran.com/p/MaW4mlDqFFwPIvZcrkcw0800COKKTZfj647P1uhwzuA)**
+**[서비스 열기](https://slides.5giran.com)** · **[예시 덱 보기](https://slides.5giran.com/p/MaW4mlDqFFwPIvZcrkcw0800COKKTZfj647P1uhwzuA)** · **[메모로 만든 초안 보기](https://slides.5giran.com/p/x-Bn09baM2p6VTi_LHQ-eq335xZPk12xgyp-Hh25Ytc)**
 
 <p>
   <img src="docs/images/overview.png" width="250" alt="전체보기: 예시 덱의 슬라이드 여덟 장">
