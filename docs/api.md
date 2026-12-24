@@ -37,6 +37,9 @@
   - 서비스 전체 하루 200번. 넘으면 503 `DRAFT_DAILY_LIMIT`.
   - 두 경우 모두 `Retry-After`는 다음 날이 될 때까지 남은 초다.
   - 세는 요청은 LLM을 부르게 된 요청이다. 형식이 틀린 요청(400)과 자리가 없어 거절된 요청(503 `QUEUE_FULL`)은 세지 않는다. IP 횟수를 넘긴 요청은 서비스 전체 횟수에 들어가지 않는다.
+- 글 다듬기(`POST /api/deck/slides/{slideId}/polish`)도 하루 횟수로 센다. 세는 방법은 메모 초안과 같고, 통은 따로다(메모 초안의 횟수와 서로 줄이지 않는다).
+  - IP 하나에 하루 20번. 넘으면 429 `RATE_LIMITED`.
+  - 서비스 전체 하루 1,000번. 넘으면 503 `POLISH_DAILY_LIMIT`.
 
 ## 엔드포인트
 
@@ -80,11 +83,45 @@
 | PUT | `/api/deck/slides/{slideId}` | 레이아웃, 내용 | 200. 슬라이드 | If-Match. 레이아웃 변경도 이 요청으로 한다 |
 | DELETE | `/api/deck/slides/{slideId}` | — | 204 | If-Match. 표지는 삭제 불가 |
 | PUT | `/api/deck/slides/{slideId}/position` | 새 자리(N) | 200. 슬라이드 순서 목록 | If-Match. 표지 자리 불가 |
+| POST | `/api/deck/slides/{slideId}/polish` | — | 200. 서버가 읽은 글 + 제안(장 1\~2개) | 그 장의 글을 LLM으로 줄이거나 두 장으로 나눈 제안. 아무것도 저장하지 않는다(If-Match 없음, 덱 버전 그대로). 끝까지 기다리는 요청(최대 20초). 하루 횟수 제한 |
 
 - 내용 전체를 바꾸는 PUT을 쓴다(부분 수정 PATCH가 아님).
   - 왜: 레이아웃 규칙은 슬라이드 전체를 보고 검증해야 한다. 부분 수정을 받으면 "합친 결과"를 다시 만들어 검증해야 해서 복잡해진다.
 - 순서 변경을 별도 경로로 둔다.
   - 왜: 내용 수정과 순서 변경은 검증 규칙과 영향 범위(한 장 vs 여러 장)가 다르다.
+- 글 다듬기(`POST /api/deck/slides/{slideId}/polish`)
+  - 대상은 한 문장(`STATEMENT`)과 사진+글(`PHOTO_TEXT`) 장의 `text` 칸이고, 글은 20\~500자여야 한다. 요청 본문은 없다. 서버가 저장된 글을 읽는다.
+  - 응답. `text`는 서버가 읽어 LLM에 보낸 글이다. `slides`는 제안이다. 1개면 줄인 것이고 2개면 두 장으로 나눈 것이다.
+
+    ```json
+    {
+      "text": "3분기 매출은 작년 같은 분기보다 42% 늘었고 해지율은 절반으로 줄었습니다",
+      "slides": [
+        { "layout": "STATEMENT", "content": { "text": "3분기 매출 42% 증가" } },
+        { "layout": "STATEMENT", "content": { "text": "해지율은 절반으로" } }
+      ]
+    }
+    ```
+
+  - `slides`의 장은 슬라이드 수정·추가 요청의 본문(`layout`, `content`) 모양 그대로다. 받아들이려면 `slides[0]`을 `PUT /api/deck/slides/{slideId}`로, `slides[1]`이 있으면 `POST /api/deck/slides`로 보낸다. 덱 버전 검사(`If-Match`)와 레이아웃 검증은 그 요청들이 한다.
+    - `slides[0]`은 원래 장과 같은 레이아웃이고 글만 다르다(사진+글이면 사진이 그대로 들어 있다). `slides[1]`은 한 문장이다.
+  - 제안은 저장하지 않는다. 이 요청은 덱을 바꾸지 않아서 `If-Match`를 받지 않고 `ETag`도 주지 않는다.
+  - 서버가 LLM의 출력에서 검사하는 것: 글이 1\~2개인가, 빈 글이 없는가, 글마다 원문보다 짧은가, 원문에 없는 숫자가 없는가, 만든 장이 레이아웃 규칙을 통과하는가. 뜻이 바뀌지 않았는지는 검사하지 못한다([spec.md](spec.md) "글 다듬기").
+  - 실패하는 경우. 어느 경우에도 장은 바뀌지 않는다.
+
+    | 언제 | 응답 | LLM 호출 |
+    |---|---|---|
+    | 대상이 아닌 레이아웃(`layout: NOT_SUPPORTED`), 글이 20자보다 짧음(`text: TOO_SHORT`), 500자보다 긺(`text: TOO_LONG`) | 400 `VALIDATION_FAILED`, `violations`에 이유 | 0번 |
+    | 없는 장, 다른 덱의 장 | 404 `NOT_FOUND` | 0번 |
+    | API 키가 없거나 하루 횟수를 셀 수 없음(Redis에 닿지 못함) | 503 `POLISH_UNAVAILABLE`, `Retry-After` | 0번 |
+    | 메모 초안과 합쳐 동시 실행 상한(2)만큼 이미 LLM을 부르고 있음 | 503 `QUEUE_FULL`, `Retry-After` | 0번 |
+    | 같은 IP가 하루 20번을 넘김 | 429 `RATE_LIMITED`, `Retry-After`(다음 날까지) | 0번 |
+    | 서비스 전체가 하루 1,000번을 넘김 | 503 `POLISH_DAILY_LIMIT`, `Retry-After`(다음 날까지) | 0번 |
+    | LLM이 오류나 한도 초과로 답함, 연결하지 못함 | 503 `POLISH_UNAVAILABLE`, `Retry-After` | 1\~2번 |
+    | LLM이 시간 안에 답하지 않음(요청 전체 20초) | 503 `POLISH_TIMEOUT`, `Retry-After` | 1\~2번 |
+    | 출력이 검사를 어겨 한 번 다시 요청했는데 또 어김 | 503 `POLISH_INVALID` | 2번 |
+
+  - 왜 메모 초안의 코드(`DRAFT_*`)를 쓰지 않나: 이름이 기능을 말한다. 화면은 코드로 문장을 고르는데, 초안에는 "[새 발표자료]로 직접 만들어 주세요"가, 다듬기에는 "글을 직접 고쳐 주세요"가 맞다. 붐빔과 내 횟수 초과는 초안과 같은 코드(`QUEUE_FULL`, `RATE_LIMITED`)다.
 
 ### 이미지
 
@@ -232,14 +269,18 @@
 | 412 | `VERSION_CONFLICT` | If-Match의 덱 버전이 현재와 다름. 다시 읽고 재시도. 인쇄용 조회에서는 PDF 작업의 덱 버전이 현재와 다름 |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | 허용하지 않는 파일 형식(JPEG, PNG, WebP 외) |
 | 428 | `PRECONDITION_REQUIRED` | 수정 요청에 If-Match가 없음 |
-| 429 | `RATE_LIMITED` | IP별 요청 횟수 초과(1분 단위 제한, 메모 초안의 하루 횟수). `Retry-After` |
+| 429 | `RATE_LIMITED` | IP별 요청 횟수 초과(1분 단위 제한, 메모 초안과 글 다듬기의 하루 횟수). `Retry-After` |
 | 500 | `INTERNAL_ERROR` | 서버가 예상하지 못한 오류. 원인은 응답에 넣지 않고 서버 로그에만 남긴다 |
-| 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참, 또는 메모 초안의 동시 실행 수를 넘음. `Retry-After` |
+| 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참, 또는 메모 초안과 글 다듬기가 함께 쓰는 동시 실행 수를 넘음. `Retry-After` |
 | 503 | `STOCK_UNAVAILABLE` | 소재 가져오기에서 Pixabay가 시간 안에 응답하지 않거나 오류·한도 초과를 줌, 또는 API 키나 캐시가 없어 Pixabay를 부르지 못함. `Retry-After` |
 | 503 | `DRAFT_UNAVAILABLE` | 메모 초안에서 LLM이 오류를 주거나 닿지 않음, API 키가 없음, 또는 하루 횟수를 세는 Redis에 닿지 못함. `Retry-After` |
 | 503 | `DRAFT_TIMEOUT` | 메모 초안에서 LLM이 시간 상한 안에 답하지 않음. `Retry-After` |
 | 503 | `DRAFT_INVALID` | 메모 초안에서 LLM의 출력이 다시 요청한 뒤에도 규칙을 어김. 덱은 만들어지지 않는다. `Retry-After` 없음 |
 | 503 | `DRAFT_DAILY_LIMIT` | 메모 초안의 서비스 전체 하루 횟수를 모두 씀. `Retry-After`(다음 날 0시까지) |
+| 503 | `POLISH_UNAVAILABLE` | 글 다듬기에서 LLM이 오류를 주거나 닿지 않음, API 키가 없음, 또는 하루 횟수를 세는 Redis에 닿지 못함. `Retry-After` |
+| 503 | `POLISH_TIMEOUT` | 글 다듬기에서 LLM이 시간 상한 안에 답하지 않음. `Retry-After` |
+| 503 | `POLISH_INVALID` | 글 다듬기에서 LLM의 출력이 다시 요청한 뒤에도 검사를 어김. 제안은 없고 장은 그대로다. `Retry-After` 없음 |
+| 503 | `POLISH_DAILY_LIMIT` | 글 다듬기의 서비스 전체 하루 횟수를 모두 씀. `Retry-After`(다음 날 0시까지) |
 
 - 공유 토큰이 틀리면 401이 아니라 404다.
   - 왜: 공유 링크는 "있거나 없거나"다. 권한 오류로 응답하면 토큰 형식이 맞는지 같은 힌트를 줄 수 있다.
