@@ -49,7 +49,8 @@ import com.simplyslides.support.MutableClock;
  */
 @Import({ TestcontainersConfiguration.class, RateLimitTests.ClockConfiguration.class })
 @SpringBootTest(properties = { "app.rate-limit.limits.deck-create=10", "app.rate-limit.limits.upload-url=60",
-		"app.rate-limit.limits.pdf=5", "app.rate-limit.limits.stock-search=30", "app.rate-limit.limits.stock-import=30" })
+		"app.rate-limit.limits.pdf=5", "app.rate-limit.limits.stock-search=30", "app.rate-limit.limits.stock-import=30",
+		"app.rate-limit.limits.url-import=10" })
 @AutoConfigureMockMvc
 class RateLimitTests {
 
@@ -203,6 +204,25 @@ class RateLimitTests {
 		assertThat(api.count("deck_image", deck.id())).isZero();
 	}
 
+	// 이 컴퓨터를 가리키는 주소라서 바깥으로 나가지 않는다. 요청은 받고(202), 내려받는 작업이 연결 전에 BLOCKED_ADDRESS로 끝낸다. 그것도 한 번으로 센다.
+	@Test
+	void 같은_IP로_1분_안에_URL_가져오기를_11번_하면_11번째는_429_RATE_LIMITED다() throws Exception {
+		String ip = newIp();
+		TestDeck deck = api.createDeck();
+
+		for (int i = 1; i <= 10; i++) {
+			importUrl(deck, ip).andExpect(status().isAccepted());
+		}
+
+		importUrl(deck, ip).andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+			.andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+		// 막힌 요청은 덱 이미지를 만들지 않았다.
+		assertThat(api.count("deck_image", deck.id())).isEqualTo(10);
+		// URL 가져오기 한도를 다 써도 업로드 URL 발급은 자기 한도대로 된다.
+		requestUpload(deck, ip).andExpect(status().isCreated());
+	}
+
 	@Test
 	void 편집_토큰이_틀린_요청은_401로_끝나고_횟수를_쓰지_않는다() throws Exception {
 		String ip = newIp();
@@ -295,6 +315,13 @@ class RateLimitTests {
 			.header(HttpHeaders.AUTHORIZATION, deck.bearer())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"photoId\": 113735}"));
+	}
+
+	private ResultActions importUrl(TestDeck deck, String ip) throws Exception {
+		return mockMvc.perform(post("/api/deck/images/url").with(from(ip))
+			.header(HttpHeaders.AUTHORIZATION, deck.bearer())
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"url\": \"http://127.0.0.1/photo.jpg\"}"));
 	}
 
 	private ResultActions requestUpload(TestDeck deck, String ip) throws Exception {
