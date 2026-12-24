@@ -93,11 +93,12 @@ export function unusedFailures(images, slides) {
  * @param model.creating 새 장에 넣을 사진을 고르는 중이면 그 레이아웃의 이름
  * @param model.changing 레이아웃을 바꾸려고 사진을 고르는 중이면 바뀔 레이아웃의 이름
  * @param model.images, model.uploads, model.failures panelItems와 같다
+ * @param model.theme 덱의 테마 이름. 지금 칸의 미리보기를 그 테마로 그린다
  * @param model.stockOpen 무료 소재 검색을 보는 중인가. 그동안에는 지금 칸의 조정과 이 덱의 이미지를 접어 둔다
  *   (검색 결과가 들어갈 자리를 비운다). 출처 버튼은 그대로 있어서 올리기와 이 덱의 이미지로 언제든 돌아간다
  * @param actions { upload(), toggleStock(), pick(event, imageId), selectField(field), setFit(fit), setAnchor(anchor), remove() }
  */
-export function imagePanelView({ slide = null, field = null, creating = null, changing = null, images, uploads, failures, stockOpen = false }, actions) {
+export function imagePanelView({ slide = null, field = null, creating = null, changing = null, images, uploads, failures, theme = null, stockOpen = false }, actions) {
 	const byId = imageMap(images);
 	const kind = slide ? imageSlotKind(slide.layout) : null;
 	const slot = slide && field ? getField(slide.content, field) ?? null : null;
@@ -108,7 +109,7 @@ export function imagePanelView({ slide = null, field = null, creating = null, ch
 		// 사진 칸이 없는 장: 고른 사진으로 사진 꽉 장을 바로 뒤에 만든다(deck-ops.js photoSlideAfter). 무료 소재를 보는 중에도 보인다.
 		slide && kind === null && h('p', { class: 'dialog__text' }, ['이 장에는 사진 칸이 없어요. 사진을 고르면 바로 뒤에 사진 꽉 장이 만들어져요.']),
 		kind === 'member' && memberButtons(slide, field, actions),
-		slot && !stockOpen && adjustment(slide, kind, slot, byId, actions),
+		slot && !stockOpen && adjustment(slide, kind, slot, byId, theme, actions),
 		h('div', { class: 'button-row' }, [
 			button({ icon: 'upload', label: '사진 올리기', kind: 'primary', 'data-key': 'upload', onclick: actions.upload }),
 			// 켜고 끄는 버튼이다(아래 막대의 [전체보기]와 같은 방식). 켜면 아래가 검색으로 바뀌고, 다시 누르면 이 덱의 이미지로 돌아온다.
@@ -150,14 +151,14 @@ function memberButtons(slide, field, actions) {
 }
 
 // 지금 칸의 사진: 미리보기(같은 그리기 모듈) + 표시 방식 + 보일 위치 + 빼기.
-function adjustment(slide, kind, slot, byId, actions) {
+function adjustment(slide, kind, slot, byId, theme, actions) {
 	const ratio = imageRatio(byId.get(slot.imageId));
 	const contain = slot.fit === 'CONTAIN' && kind !== 'member';
 	const axis = ratio === null || contain ? null : cropAxis(ratio, SLOT_RATIOS[kind]);
 	const anchor = axis && anchorOf(slot.crop, ratio, SLOT_RATIOS[kind]);
 	return h('div', { class: 'image-panel__group' }, [
 		// 판이 슬라이드를 가리므로, 고친 결과를 여기서 바로 보여 준다.
-		h('div', { class: 'image-panel__preview', 'aria-hidden': 'true' }, [slideTree(slide, { images: byId })]),
+		h('div', { class: 'image-panel__preview', 'aria-hidden': 'true' }, [slideTree(slide, { images: byId, theme })]),
 		// 구성원 사진은 채우기 고정이라 표시 방식을 고르지 않는다.
 		kind !== 'member' && h('div', { class: 'button-row', role: 'group', 'aria-label': '표시 방식' }, [
 			button({ icon: 'cover', label: '채우기', 'aria-pressed': String(!contain), 'data-key': 'fit-cover', onclick: () => actions.setFit('COVER') }),

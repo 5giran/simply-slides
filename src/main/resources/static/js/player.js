@@ -19,17 +19,18 @@ export function stepIndex(index, delta, count) {
 }
 
 /**
- * 재생 화면(트리). state = { slides, images, index, mode: 'single' | 'scroll', links }. images는 ID → 이미지(Map)이고 없어도 된다.
+ * 재생 화면(트리). state = { slides, images, theme, index, mode: 'single' | 'scroll', links }. images는 ID → 이미지(Map)이고 없어도 된다.
+ * theme은 덱의 테마 이름이다. 모든 장을 그 테마로 그린다(없으면 기본 테마).
  * links가 true면 출처 표기가 누를 수 있는 링크다(공유 보기). 편집 화면의 재생은 글자만 그린다.
  * actions = { prev, next, toggleMode, tapStage, pressStage, releaseStage, exit? }. exit가 없으면 종료 버튼을 그리지 않는다(공유 보기).
  */
-export function playerView({ slides, images = null, index, mode, links = false }, actions) {
+export function playerView({ slides, images = null, theme = null, index, mode, links = false }, actions) {
 	const single = mode === 'single';
 	return h('div', { class: 'player__frame', 'data-mode': mode }, [
 		single
 			// 한 장씩: 슬라이드 바깥을 포함해 화면 어디를 눌러도 다음 장으로 간다.
 			? h('div', { class: 'player__stage', onclick: actions.tapStage, onpointerdown: actions.pressStage, onpointerup: actions.releaseStage }, [
-				h('div', { class: 'player__slide' }, [slideTree(slides[index], { images, links })]),
+				h('div', { class: 'player__slide' }, [slideTree(slides[index], { images, links, theme })]),
 				// 다음 1~2장의 이미지를 보이지 않는 곳에 먼저 넣어 둔다. 그 장이 그릴 <img>와 주소·sizes가 같아서
 				// 브라우저가 같은 파일을 고르고, 넘겼을 때는 이미 받아 둔 파일을 쓴다.
 				h('div', { class: 'player__preload', hidden: true, 'aria-hidden': 'true' }, (
@@ -41,7 +42,7 @@ export function playerView({ slides, images = null, index, mode, links = false }
 					class: Math.abs(position - index) > EAGER_PAGES ? 'player__page player__page--deferred' : 'player__page',
 					'data-index': String(position),
 					// 먼 장의 이미지는 그 장이 화면에 가까워질 때 받는다. 칸의 자리와 대표 색은 그 전에 잡혀 있다.
-				}, [slideTree(slide, { images, links, lazy: Math.abs(position - index) > EAGER_PAGES })]))),
+				}, [slideTree(slide, { images, links, theme, lazy: Math.abs(position - index) > EAGER_PAGES })]))),
 			]),
 		// 넘기기, 보기 전환, 종료를 모두 엄지가 닿는 아래에 둔다.
 		h('nav', { class: 'player__bar' }, [
@@ -59,13 +60,14 @@ export function playerView({ slides, images = null, index, mode, links = false }
  *
  * @param slides 순서대로 정렬된 슬라이드
  * @param images 이 덱의 이미지(ID → 이미지, image-fit.js imageMap)
+ * @param theme 덱의 테마 이름
  * @param index 시작할 장
  * @param fullscreen 브라우저의 전체 화면을 요청할지. 사용자가 버튼을 누른 직후에만 허용된다
  * @param links 출처 표기를 누를 수 있는 링크로 그릴지(공유 보기)
  * @param onExit (보고 있던 장의 순서) => 종료 버튼을 눌렀을 때. 없으면 종료 버튼이 없다
  */
-export function openPlayer({ slides, images = null, index = 0, fullscreen = false, links = false, onExit = null }) {
-	const state = { slides, images, index, mode: 'single', links };
+export function openPlayer({ slides, images = null, theme = null, index = 0, fullscreen = false, links = false, onExit = null }) {
+	const state = { slides, images, theme, index, mode: 'single', links };
 	const host = toDom(h('div', { class: 'player' }));
 	const listeners = new AbortController();
 	const press = { x: 0, y: 0, swiped: false };

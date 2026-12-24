@@ -112,6 +112,8 @@ export function editApi(token) {
 	return {
 		getDeck: () => request('GET', '/api/deck', { token }),
 		renameDeck: (etag, title) => request('PATCH', '/api/deck', { token, ifMatch: etag, body: { title } }),
+		// 테마 바꾸기. 제목과 같은 요청이고 보낸 칸만 바뀐다. 목록에 없는 이름은 서버가 400으로 거절한다.
+		changeTheme: (etag, theme) => request('PATCH', '/api/deck', { token, ifMatch: etag, body: { theme } }),
 		rotateEditToken: () => request('POST', '/api/deck/edit-token', { token }),
 		// 공유 링크 새로 만들기. 덱 버전을 올리지 않으므로 If-Match가 없다. 새 공유 토큰 원문은 이 응답에 한 번만 온다.
 		rotateShareToken: () => request('POST', '/api/deck/share-token', { token }),

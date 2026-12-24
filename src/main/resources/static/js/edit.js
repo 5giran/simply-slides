@@ -4,6 +4,7 @@
 
 import { ApiError, editApi, errorMessage, getSharedDeck, imageInUseMessage } from './api.js';
 import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, removeSlide, replaceSlide } from './deck-ops.js';
+import { openThemePicker } from './deck-theme.js';
 import { findDeck, forgetDeck, forgetShareToken, rememberDeck, rememberShareToken, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
 import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
@@ -55,9 +56,9 @@ function currentSlide() {
 	return state.deck.slides[state.index];
 }
 
-// 슬라이드를 그릴 때 그리기 모듈에 넘기는 값. 이미지는 ID로 찾을 수 있게 넘긴다.
+// 슬라이드를 그릴 때 그리기 모듈에 넘기는 값. 이미지는 ID로 찾을 수 있게 넘긴다. 테마는 덱의 것 하나다.
 function drawing(options = {}) {
-	return { images: imageMap(state.images), ...options };
+	return { images: imageMap(state.images), theme: state.deck.theme, ...options };
 }
 
 // ── 서버와 맞추기 ──
@@ -276,7 +277,7 @@ async function openLayoutPicker() {
 // 고르기 화면의 미리보기도 같은 그리기 모듈로 그린다.
 function layoutChoice(choice) {
 	return h('button', { type: 'button', class: 'layout-choice', onclick: (event) => closeDialog(event, choice.layout) }, [
-		h('span', { class: 'layout-choice__preview', 'aria-hidden': 'true' }, [slideTree({ layout: choice.layout, content: choice.sample })]),
+		h('span', { class: 'layout-choice__preview', 'aria-hidden': 'true' }, [slideTree({ layout: choice.layout, content: choice.sample }, { theme: state.deck.theme })]),
 		h('span', { class: 'layout-choice__name' }, [choice.name]),
 	]);
 }
@@ -655,6 +656,7 @@ function panelTree() {
 		images: state.images,
 		uploads: state.uploads,
 		failures: state.imageFailures,
+		theme: state.deck.theme,
 		stockOpen: state.stock.open,
 	}, panelActions);
 }
@@ -1068,6 +1070,7 @@ function play() {
 	openPlayer({
 		slides: state.deck.slides,
 		images: imageMap(state.images),
+		theme: state.deck.theme,
 		index: state.index,
 		fullscreen: true,
 		onExit: (index) => {
@@ -1090,6 +1093,17 @@ async function renameDeck() {
 	state.deck.title = title;
 	render();
 	mutate((etag) => api.renameDeck(etag, title), () => rememberDeck({ editToken: state.token, title }));
+}
+
+// 테마: 전체보기에서 고른다. 덱 하나에 하나라서 모든 장이 함께 바뀐다(목록과 고르기 창은 deck-theme.js).
+async function changeTheme() {
+	const theme = await openThemePicker(state.deck);
+	if (theme === null) {
+		return;
+	}
+	state.deck.theme = theme;
+	render();
+	mutate((etag) => api.changeTheme(etag, theme));
 }
 
 function editLink() {
@@ -1382,6 +1396,7 @@ function overview(deck, index, movingId) {
 		h('p', { class: 'overview__hint' }, [
 			moving ? '들어갈 자리를 눌러 주세요.' : '누르면 그 장으로 가요. 길게 누르면 옮기거나 지울 수 있어요.',
 			moving && button({ icon: 'close', label: '옮기기 취소', onclick: cancelMove }),
+			!moving && button({ icon: 'theme', label: '테마', onclick: changeTheme }),
 		]),
 		h('ol', { class: 'overview__grid' }, cells.map((cell) => h('li', {}, [
 			cell.slot ? slotCell(cell) : thumbnail(cell.slide, cell.slide.id === deck.slides[index].id, moving),
