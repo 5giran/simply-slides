@@ -1,6 +1,7 @@
 package com.simplyslides.support;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -83,6 +84,16 @@ public class DeckApi {
 	/** "한 문장" 슬라이드를 하나 더한다. */
 	public long addStatement(TestDeck deck, String text) throws Exception {
 		return addSlide(deck, "STATEMENT", "{\"text\": \"%s\"}".formatted(text));
+	}
+
+	/** 덱의 테마를 바꾼다(PATCH /api/deck). 지금 덱 버전을 읽어 If-Match로 보낸다. */
+	public void changeTheme(TestDeck deck, String theme) throws Exception {
+		mockMvc
+			.perform(patch("/api/deck").header(HttpHeaders.AUTHORIZATION, deck.bearer())
+				.header(HttpHeaders.IF_MATCH, ifMatch(deck))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"theme\": \"%s\"}".formatted(theme)))
+			.andExpect(status().isOk());
 	}
 
 	/** 덱의 슬라이드 ID를 순서(position)대로. */

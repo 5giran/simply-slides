@@ -500,6 +500,39 @@ class PdfApiTests {
 			.isEqualTo(403);
 	}
 
+	// Issue #56: 테마는 PDF에 보이는 내용이다. 테마를 바꾸면 덱 버전이 올라서 예전 테마의 PDF가 다시 나가지 않는다(docs/acceptance.md 1절 "테마").
+	@Test
+	void 테마를_바꾼_뒤_요청하면_예전_테마로_만든_PDF를_주지_않고_새_작업을_만든다() throws Exception {
+		TestDeck deck = api.createDeck();
+		long first = pdf.requestJob(deck);
+		pdf.awaitStatus(deck, first, "READY");
+
+		api.changeTheme(deck, "DARK");
+		// 200(만들어 둔 파일)이 아니라 202(새 작업)다.
+		long second = pdf.requestJob(deck);
+
+		assertThat(second).isNotEqualTo(first);
+		pdf.awaitStatus(deck, second, "READY");
+		assertThat(api.count("pdf_export", deck.id())).isEqualTo(2);
+		verify(gotenberg, times(2)).render(anyString());
+	}
+
+	@Test
+	void 인쇄용_조회는_덱의_테마를_돌려준다() throws Exception {
+		TestDeck deck = api.createDeck();
+		String light = renderTokens.issue(new Grant(0, deck.id(), api.version(deck)));
+		mockMvc.perform(get("/api/print").header(HttpHeaders.AUTHORIZATION, "Bearer " + light))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.theme").value("LIGHT"));
+
+		api.changeTheme(deck, "DARK");
+
+		String dark = renderTokens.issue(new Grant(0, deck.id(), api.version(deck)));
+		mockMvc.perform(get("/api/print").header(HttpHeaders.AUTHORIZATION, "Bearer " + dark))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.theme").value("DARK"));
+	}
+
 	/**
 	 * 가짜 크롬. 진짜 인쇄 화면(js/print.js)처럼 주소의 # 뒤 토큰으로 인쇄용 조회를 부른다.
 	 * 조회가 실패하면 Gotenberg가 하는 대로 409를 던진다(failOnResourceHttpStatusCodes).

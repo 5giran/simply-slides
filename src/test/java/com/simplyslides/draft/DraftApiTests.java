@@ -93,6 +93,8 @@ class DraftApiTests {
 		String body = draft(MEMO).andExpect(status().isCreated())
 			.andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
 			.andExpect(jsonPath("$.deck.title").value("3분기 성과"))
+			// 메모 초안으로 만든 덱도 기본 테마(흰 바탕)다(#56).
+			.andExpect(jsonPath("$.deck.theme").value("LIGHT"))
 			.andExpect(jsonPath("$.deck.slides.length()").value(5))
 			.andExpect(jsonPath("$.deck.slides[0].layout").value("FRONT_COVER"))
 			.andExpect(jsonPath("$.deck.slides[0].content.title").value("3분기 성과"))

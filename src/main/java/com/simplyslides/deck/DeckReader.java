@@ -57,8 +57,8 @@ public class DeckReader {
 			.stream()
 			.map(image -> ImageView.of(image, imagePublicBaseUrl))
 			.toList();
-		return new DeckView(deck.getTitle(), deck.getVersion(), deck.getCreatedAt(), deck.getUpdatedAt(), slides,
-				images);
+		return new DeckView(deck.getTitle(), deck.getTheme(), deck.getVersion(), deck.getCreatedAt(),
+				deck.getUpdatedAt(), slides, images);
 	}
 
 	/**
@@ -76,7 +76,7 @@ public class DeckReader {
 	 */
 	@Transactional(readOnly = true)
 	public SharedDeckView readForShare(SharedDeckHead deck) {
-		return sharedView(deck.id(), deck.title(), image -> ImageView.of(image, imagePublicBaseUrl));
+		return sharedView(deck.id(), deck.title(), deck.theme(), image -> ImageView.of(image, imagePublicBaseUrl));
 	}
 
 	/**
@@ -91,12 +91,13 @@ public class DeckReader {
 			int imageWidth) {
 		return deckRepository.findById(deckId)
 			.filter(deck -> deck.getVersion() == expectedVersion)
-			.map(deck -> sharedView(deckId, deck.getTitle(),
+			.map(deck -> sharedView(deckId, deck.getTitle(), deck.getTheme(),
 					image -> ImageView.forPrint(image, imageBaseUrl, imageWidth)));
 	}
 
 	// 이미지는 슬라이드마다 읽지 않고 덱 기준으로 한 번에 읽어 메모리에서 맞춘다(덱당 이미지 상한이 있어 양이 묶여 있다).
-	private SharedDeckView sharedView(long deckId, String title, Function<DeckImage, ImageView> toView) {
+	private SharedDeckView sharedView(long deckId, String title, Theme theme,
+			Function<DeckImage, ImageView> toView) {
 		List<Slide> slides = slideRepository.findByDeckIdOrderByPosition(deckId);
 		Set<Long> usedImageIds = slides.stream()
 			.flatMap(slide -> SlideContents.fromJson(slide.getLayout(), slide.getContent()).imageSlots().stream())
@@ -108,7 +109,7 @@ public class DeckReader {
 			.filter(image -> usedImageIds.contains(image.getId()))
 			.map(toView)
 			.toList();
-		return new SharedDeckView(title, slides.stream().map(SlideView::of).toList(), images);
+		return new SharedDeckView(title, theme, slides.stream().map(SlideView::of).toList(), images);
 	}
 
 }

@@ -7,6 +7,8 @@ import org.hibernate.type.SqlTypes;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -23,6 +25,11 @@ public class Deck {
 	private Long id;
 
 	private String title;
+
+	// 테마의 이름을 글자로 저장한다(Slide.layout과 같은 방식). 색 값은 화면의 css/slide.css가 정한다.
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	private Theme theme;
 
 	// 토큰 원문은 어디에도 저장하지 않는다. SHA-256 해시(16진수 64글자)만 둔다.
 	@JdbcTypeCode(SqlTypes.CHAR)
@@ -46,6 +53,7 @@ public class Deck {
 
 	public Deck(String title, String editTokenHash, String shareTokenHash, Instant now) {
 		this.title = title;
+		this.theme = Theme.DEFAULT;
 		this.editTokenHash = editTokenHash;
 		this.shareTokenHash = shareTokenHash;
 		this.version = 0;
@@ -59,6 +67,10 @@ public class Deck {
 
 	public String getTitle() {
 		return title;
+	}
+
+	public Theme getTheme() {
+		return theme;
 	}
 
 	public long getVersion() {
