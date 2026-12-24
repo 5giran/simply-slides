@@ -170,6 +170,78 @@ class DeckApiTests {
 			.isEqualTo(Tokens.sha256Hex(newEditToken));
 	}
 
+	// Issue #77 완료 조건: 공유 링크 새로 만들기 (docs/acceptance.md 1절).
+	@Test
+	void 공유_링크를_새로_만들면_예전_공유_토큰은_404이고_새_토큰은_200이다() throws Exception {
+		TestDeck deck = api.createDeck();
+
+		String newShareToken = rotateShareToken(deck);
+
+		assertThat(newShareToken).isNotEqualTo(deck.shareToken());
+		mockMvc.perform(get("/api/p/" + deck.shareToken()))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("NOT_FOUND"));
+		mockMvc.perform(get("/api/p/" + newShareToken))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.title").value("분기 보고"));
+	}
+
+	@Test
+	void 새로_만든_공유_토큰도_DB에는_SHA_256_해시만_저장된다() throws Exception {
+		TestDeck deck = api.createDeck();
+
+		String newShareToken = rotateShareToken(deck);
+
+		Map<String, Object> row = jdbcTemplate.queryForMap("SELECT * FROM deck WHERE id = ?", deck.id());
+		assertThat(row.get("share_token_hash")).isEqualTo(Tokens.sha256Hex(newShareToken));
+		assertThat(row.values()).doesNotContain(newShareToken);
+	}
+
+	@Test
+	void 공유_링크를_새로_만들어도_덱_버전과_편집_토큰은_그대로다() throws Exception {
+		TestDeck deck = api.createDeck();
+		String editTokenHash = jdbcTemplate.queryForObject("SELECT edit_token_hash FROM deck WHERE id = ?", String.class,
+				deck.id());
+
+		rotateShareToken(deck);
+
+		assertThat(api.version(deck)).isZero();
+		assertThat(jdbcTemplate.queryForObject("SELECT edit_token_hash FROM deck WHERE id = ?", String.class,
+				deck.id()))
+			.isEqualTo(editTokenHash);
+		// 열어 둔 편집 화면이 그대로 저장할 수 있다: 같은 편집 토큰, 같은 버전(If-Match).
+		mockMvc
+			.perform(patch("/api/deck").header(HttpHeaders.AUTHORIZATION, deck.bearer())
+				.header(HttpHeaders.IF_MATCH, "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"title\": \"바꾼 제목\"}"))
+			.andExpect(status().isOk());
+	}
+
+	@Test
+	void 편집_토큰_없이_공유_링크를_새로_만들면_401_INVALID_TOKEN이고_공유_링크는_그대로다() throws Exception {
+		TestDeck deck = api.createDeck();
+
+		mockMvc.perform(post("/api/deck/share-token"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+		// 공유 토큰은 읽기 권한이다. 공유 링크를 받은 사람이 그 링크를 끊을 수 없다.
+		mockMvc.perform(post("/api/deck/share-token").header(HttpHeaders.AUTHORIZATION, "Bearer " + deck.shareToken()))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+
+		mockMvc.perform(get("/api/p/" + deck.shareToken())).andExpect(status().isOk());
+	}
+
+	private String rotateShareToken(TestDeck deck) throws Exception {
+		String body = mockMvc.perform(post("/api/deck/share-token").header(HttpHeaders.AUTHORIZATION, deck.bearer()))
+			.andExpect(status().isOk())
+			.andReturn()
+			.getResponse()
+			.getContentAsString();
+		return JsonPath.read(body, "$.shareToken");
+	}
+
 	@Test
 	void 덱을_삭제하면_슬라이드와_덱_이미지와_PDF_작업이_함께_사라지고_다른_덱이_쓰는_이미지_파일은_남는다() throws Exception {
 		TestDeck deck = api.createDeck();

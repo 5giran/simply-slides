@@ -22,7 +22,7 @@ export function findDeck(editToken, storage = localStorage) {
 
 /**
  * 덱을 목록 맨 앞에 기억한다. 이미 있으면 제목을 고치고 맨 앞으로 올린다.
- * 공유 토큰은 덱을 만든 응답에만 들어 있다. 편집 링크로 연 덱은 공유 토큰 없이 기억하고, 이미 아는 값은 지우지 않는다.
+ * 공유 토큰은 그것을 만든 응답(덱 만들기, 공유 링크 새로 만들기)에만 들어 있다. 편집 링크로 연 덱은 공유 토큰 없이 기억하고, 이미 아는 값은 지우지 않는다.
  */
 export function rememberDeck({ editToken, shareToken, title }, storage = localStorage) {
 	const known = findDeck(editToken, storage);
@@ -36,6 +36,16 @@ export function rememberDeck({ editToken, shareToken, title }, storage = localSt
 /** 편집 링크를 새로 만들었을 때: 예전 토큰을 새 토큰으로 바꾼다. */
 export function replaceEditToken(oldToken, newToken, storage = localStorage) {
 	save(listDecks(storage).map((deck) => (deck.editToken === oldToken ? { ...deck, editToken: newToken } : deck)), storage);
+}
+
+/** 공유 링크를 새로 만들었을 때: 새 공유 토큰을 기억한다. 덱을 다시 연 것이 아니라서 목록의 순서는 그대로다. */
+export function rememberShareToken(editToken, shareToken, storage = localStorage) {
+	save(listDecks(storage).map((deck) => (deck.editToken === editToken ? { ...deck, shareToken } : deck)), storage);
+}
+
+/** 기억한 공유 링크가 끊겼을 때(다른 기기에서 새로 만듦): 공유 토큰만 잊는다. 덱은 목록에 남는다. */
+export function forgetShareToken(editToken, storage = localStorage) {
+	save(listDecks(storage).map((deck) => (deck.editToken === editToken ? { editToken: deck.editToken, title: deck.title } : deck)), storage);
 }
 
 export function forgetDeck(editToken, storage = localStorage) {

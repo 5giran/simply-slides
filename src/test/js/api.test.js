@@ -43,6 +43,18 @@ test('편집 토큰은 주소에 넣지 않는다', async () => {
 	assert.equal(calls[0].path.includes('edit-token'), false);
 });
 
+test('공유 링크 새로 만들기는 편집 토큰을 헤더로만 보내고, 응답의 새 공유 토큰을 돌려준다', async () => {
+	const calls = fakeFetch(200, { body: { shareToken: 'new-share-token' } });
+
+	const { data } = await editApi('edit-token').rotateShareToken();
+
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, 'POST');
+	assert.equal(calls[0].path, '/api/deck/share-token');
+	assert.deepEqual(calls[0].headers, { Authorization: 'Bearer edit-token' });
+	assert.deepEqual(data, { shareToken: 'new-share-token' });
+});
+
 test('슬라이드가 쓰는 사진을 지우려 하면 서버의 409도 화면의 안내와 같은 문장으로 보여 준다', async () => {
 	fakeFetch(409, { body: { status: 409, code: 'IMAGE_IN_USE', detail: '슬라이드가 쓰고 있는 이미지입니다.' } });
 
