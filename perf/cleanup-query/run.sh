@@ -31,7 +31,7 @@ until docker exec -e "MYSQL_PWD=$PASSWORD" "$NAME" mysqladmin ping --host=127.0.
   sleep 2
 done
 
-# 마이그레이션을 버전 순서로 적용한다(V2가 V13보다 먼저).
+# 마이그레이션을 버전 순서로 적용한다(글자 순서로 읽으면 V10이 V2보다 먼저 온다).
 for file in $(ls "$ROOT"/src/main/resources/db/migration/V*.sql | sort -V); do
   sql < "$file"
 done
