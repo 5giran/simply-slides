@@ -1,27 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isBackdropPress, nextCopyStep, shouldRestoreZoom } from '../../main/resources/static/js/ui.js';
+import { inputScale, isBackdropPress, nextCopyStep } from '../../main/resources/static/js/ui.js';
 
-// ── 글자 칸을 고치는 동안 커진 화면 되돌리기 ──
-// 배율 1이 원래 크기다. iPhone은 글자가 작은 입력 칸에 들어갈 때 화면을 키우고 입력이 끝나도 그대로 둔다.
+// ── 슬라이드 위의 입력 칸: 글자가 작은 칸은 16px 입력 칸을 줄여 그린다 ──
+// iPhone은 글자가 16px보다 작은 입력 칸에 들어가면 화면을 키우고 입력이 끝나도 그대로 둔다.
 
-test('고치기 전에는 원래 크기였는데 입력이 끝났을 때 커져 있으면 되돌린다', () => {
-	assert.equal(shouldRestoreZoom(1, 1.33), true);
+test('글자가 16px보다 작은 칸은 입력 칸을 (칸의 글자 크기 / 16)으로 줄여 그린다', () => {
+	assert.equal(inputScale(8), 0.5);
+	assert.equal(inputScale(12), 0.75);
+	// 폭 390px 슬라이드의 기본 글자(폭의 3%)
+	assert.ok(Math.abs(inputScale(11.7) - 0.73125) < 1e-9);
 });
 
-test('고치는 동안 커지지 않았으면 아무것도 하지 않는다 (PC, Android)', () => {
-	assert.equal(shouldRestoreZoom(1, 1), false);
+test('줄여 그린 입력 칸의 글자는 칸의 글자와 같은 크기로 보인다', () => {
+	for (const fontPx of [7.02, 9.36, 11.7, 15.6]) {
+		assert.ok(Math.abs(16 * inputScale(fontPx) - fontPx) < 1e-9, `${fontPx}px`);
+	}
 });
 
-test('고치기 전에 손으로 키워 둔 화면은 건드리지 않는다', () => {
-	assert.equal(shouldRestoreZoom(1.5, 1.5), false);
-	assert.equal(shouldRestoreZoom(1.5, 2), false);
+test('글자가 16px 이상인 칸은 줄이지 않는다', () => {
+	assert.equal(inputScale(16), 1);
+	assert.equal(inputScale(31.2), 1);
 });
 
-test('1에서 아주 조금 벗어난 배율은 원래 크기로 본다', () => {
-	assert.equal(shouldRestoreZoom(1, 1.004), false);
-	assert.equal(shouldRestoreZoom(1.004, 1.33), true);
+test('글자 크기를 읽지 못했으면 줄이지 않는다', () => {
+	for (const fontPx of [NaN, 0, -1, undefined]) {
+		assert.equal(inputScale(fontPx), 1, String(fontPx));
+	}
 });
 
 // ── 링크 복사: 결과에 따라 무엇을 보여 줄지 ──

@@ -69,8 +69,7 @@ export async function copyText(text) {
 	try {
 		return await Promise.race([navigator.clipboard.writeText(text).then(() => 'copied'), timeout]);
 	}
-	catch (error) {
-		diagnosis.copyError = error?.name ?? String(error);
+	catch {
 		return 'rejected';
 	}
 	finally {
@@ -97,7 +96,6 @@ export function nextCopyStep(copied, share) {
 
 // 공유 창을 지금 열 수 있는가. 클립보드를 기다리는 사이 사용자의 누르기가 지나갔으면 열어도 거절되므로 시도하지 않는다.
 function canShare() {
-	diagnosis.userActive = navigator.userActivation?.isActive ?? '모름';
 	return typeof navigator.share === 'function' && navigator.userActivation?.isActive !== false;
 }
 
@@ -105,56 +103,11 @@ function canShare() {
 async function shareLink(link) {
 	try {
 		await navigator.share({ url: link });
-		diagnosis.share = 'shared';
 		return 'shared';
 	}
 	catch (error) {
-		diagnosis.share = error?.name === 'AbortError' ? 'dismissed' : 'failed';
-		diagnosis.shareError = error?.name ?? String(error);
 		return error?.name === 'AbortError' ? 'dismissed' : 'failed';
 	}
-}
-
-// ── 진단 표시(임시, #76) ──
-// iPhone에서 "편집 링크 복사"에 반응이 없던 원인을 가리려고 넣었다. 실기기에서 확인한 뒤 이 커밋을 되돌린다.
-// 복사 결과, 공유 창, 화면 배율, 알림이 그려진 자리를 누른 버튼 바로 아래에 글자로 보여 준다. 링크(토큰)는 찍지 않는다.
-const diagnosis = { copyError: null, userActive: null, share: null, shareError: null };
-
-// 진단 문장들. 알림을 띄운 뒤에 불러야 알림의 자리를 잴 수 있다.
-function copyDiagnosis(copied, step) {
-	const round = Math.round;
-	const view = window.visualViewport;
-	const lines = [
-		`진단(임시) 복사: ${copied}${diagnosis.copyError ? `(${diagnosis.copyError})` : ''} → ${step}`,
-		`공유 창: ${typeof navigator.share === 'function' ? '있음' : '없음'}, 누르기 안: ${diagnosis.userActive}, 결과: ${diagnosis.share ?? '열지 않음'}${diagnosis.shareError ? `(${diagnosis.shareError})` : ''}`,
-		`환경: 보안 연결 ${window.isSecureContext}, 클립보드 ${Boolean(navigator.clipboard?.writeText)}, 앱 모드 ${matchMedia('(display-mode: standalone)').matches || navigator.standalone === true}, closedby ${'closedBy' in HTMLDialogElement.prototype}, popover ${'showPopover' in HTMLElement.prototype}`,
-	];
-	if (!view) {
-		return [...lines, '화면 배율: 알 수 없음(visualViewport 없음)'];
-	}
-	const seen = { top: view.offsetTop, bottom: view.offsetTop + view.height, left: view.offsetLeft, right: view.offsetLeft + view.width };
-	lines.push(`화면 배율 ${view.scale.toFixed(2)}, 보이는 곳: 위 ${round(seen.top)}~${round(seen.bottom)}, 왼쪽 ${round(seen.left)}~${round(seen.right)}`);
-	const region = document.getElementById('toast');
-	if (step === 'notify' && region) {
-		const box = region.getBoundingClientRect();
-		const drawn = box.width > 0 && box.height > 0;
-		const inside = drawn && box.bottom > seen.top && box.top < seen.bottom && box.right > seen.left && box.left < seen.right;
-		lines.push(`알림: ${drawn ? `위 ${round(box.top)}~${round(box.bottom)}, 왼쪽 ${round(box.left)}~${round(box.right)}` : '그려지지 않음'} → 보이는 곳 ${inside ? '안' : '밖'}`);
-	}
-	return lines;
-}
-
-function diagnosisView(lines) {
-	return h('p', { class: 'dialog__text', 'data-copy-diagnosis': true }, lines.flatMap((line, index) => (index === 0 ? [line] : [h('br'), line])));
-}
-
-// 누른 버튼 바로 아래에 진단 문장을 둔다(앞의 것은 지운다). 누른 버튼을 모르면 보여 주지 않는다.
-function showCopyDiagnosis(pressed, lines) {
-	if (!pressed?.parentElement) {
-		return;
-	}
-	pressed.parentElement.querySelector('[data-copy-diagnosis]')?.remove();
-	pressed.after(toDom(diagnosisView(lines)));
 }
 
 // 버튼 → 원래 글자와 되돌리는 타이머. 연달아 눌러도 원래 글자를 잃지 않는다.
@@ -187,7 +140,6 @@ function flashLabel(pressed, text) {
  *   알림은 화면 위쪽에 뜨는데, 화면이 확대돼 있으면 보이는 곳 밖일 수 있다. 방금 누른 버튼은 보이는 곳에 있다
  */
 export async function copyLink(link, label, pressed = null) {
-	Object.assign(diagnosis, { copyError: null, userActive: null, share: null, shareError: null });
 	// 클립보드가 없으면(https가 아닌 곳, 일부 앱 안 브라우저) 기다리지 않고 바로 다음 걸음으로 간다.
 	const copied = navigator.clipboard?.writeText ? await copyText(link) : 'unavailable';
 	let step = nextCopyStep(copied, canShare() ? 'available' : 'unavailable');
@@ -198,8 +150,6 @@ export async function copyLink(link, label, pressed = null) {
 		flashLabel(pressed, '복사했어요');
 		toast(`${label}를 복사했어요.`);
 	}
-	const diagnosed = copyDiagnosis(copied, step);
-	showCopyDiagnosis(pressed, diagnosed);
 	if (step !== 'show-link') {
 		return;
 	}
@@ -208,7 +158,6 @@ export async function copyLink(link, label, pressed = null) {
 		body: [
 			h('p', { class: 'dialog__text' }, ['복사하지 못했어요. 아래 링크를 길게 눌러 복사해 주세요.']),
 			h('textarea', { class: 'input input--link', readonly: true, rows: '3', value: link, 'aria-label': label }),
-			diagnosisView(diagnosed),
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
@@ -390,71 +339,19 @@ export function onLongPress(container, selector, handler) {
 	}, true);
 }
 
-// ── 화면 배율: 입력하는 동안 커진 화면을 되돌리기 ──
+// ── 슬라이드 위의 입력 칸: 화면이 커지지 않는 글자 크기 ──
 // iPhone(WebKit)은 글자가 16px보다 작은 입력 칸에 포커스가 가면 화면을 키우고, 입력이 끝나도 되돌리지 않는다.
-// 커지는 것은 그대로 둔다(작은 글자를 고칠 때 도움이 된다). 입력이 끝났을 때 고치기 전 배율로 되돌린다.
+// 그래서 글자가 작은 칸의 입력 칸은 글자를 16px로 두고, 칸의 글자와 같은 크기로 보이게 줄여 그린다(slide.css .slot-input--small).
 
-// 배율이 이 값 이상이면 커진 것으로 본다. 1이 원래 크기이고, 1에서 아주 조금 벗어난 값은 원래 크기로 친다.
-const ZOOMED_SCALE = 1.01;
-// 입력이 끝난 뒤 배율을 보기까지 기다리는 시간. 다른 칸을 눌러 옮겨 간 것이면 그 사이에 새 입력 칸이 생긴다.
-const ZOOM_CHECK_DELAY_MS = 100;
-// 되돌리려고 건 배율 상한을 푸는 시간. 그 뒤에는 손가락으로 벌리는 확대가 전처럼 된다.
-const ZOOM_RESET_HOLD_MS = 300;
-
-let zoomBeforeEditing = null; // 고치기 시작할 때의 배율. 고치는 중이 아니면 null
-let zoomResetTimer = null;
-
-/** 지금 화면 배율. 손가락으로 벌렸거나 브라우저가 입력 칸에 맞춰 키운 값이다(브라우저 메뉴의 확대·축소는 여기에 잡히지 않는다). */
-function pageZoom() {
-	return window.visualViewport?.scale ?? 1;
-}
+// 입력 칸에서 화면이 커지지 않는 가장 작은 글자 크기(px). slide.css의 .slot-input--small과 같은 값이다.
+const INPUT_FONT_PX = 16;
 
 /**
- * 입력이 끝났을 때 화면 배율을 되돌려야 하는가: 고치기 전에는 원래 크기였고 지금은 커져 있다.
- * 고치기 전에 이미 손으로 키워 둔 화면은 건드리지 않는다(되돌릴 수 있는 배율은 원래 크기 하나뿐이다).
+ * 글자 크기가 fontPx인 칸에 놓는 입력 칸을 얼마로 줄여 그릴지. 1이면 줄이지 않는다(글자가 16px 이상이거나 크기를 읽지 못했다).
+ * 브라우저 종류를 보지 않는다. 화면을 키우지 않는 브라우저에서도 같은 모양으로 그린다.
  */
-export function shouldRestoreZoom(before, now) {
-	return before < ZOOMED_SCALE && now >= ZOOMED_SCALE;
-}
-
-/**
- * 이 입력 칸을 고치는 동안 커진 화면을, 입력이 끝나면(blur) 고치기 전 배율로 되돌린다. 포커스를 주기 전에 부른다.
- * 커지지 않는 브라우저(PC, Android)에서는 배율이 그대로라 아무 일도 일어나지 않는다.
- *
- * @param stillEditing () => 포커스가 다른 입력 칸으로 옮겨 가 계속 고치는 중인가. 그러면 되돌리지 않고 그 칸이 끝날 때 다시 본다
- *   (칸을 옮길 때마다 화면이 줄었다 커지지 않게)
- */
-export function restoreZoomAfterEditing(input, stillEditing) {
-	if (zoomBeforeEditing === null) {
-		zoomBeforeEditing = pageZoom();
-	}
-	input.addEventListener('blur', () => {
-		setTimeout(() => {
-			if (zoomBeforeEditing === null || stillEditing()) {
-				return;
-			}
-			const before = zoomBeforeEditing;
-			zoomBeforeEditing = null;
-			if (shouldRestoreZoom(before, pageZoom())) {
-				resetZoom();
-			}
-		}, ZOOM_CHECK_DELAY_MS);
-	}, { once: true });
-}
-
-// 화면 배율을 원래 크기로 되돌린다. 배율을 직접 정하는 API는 없어서, viewport의 배율 상한(maximum-scale)을 잠깐 1로 건다.
-// 브라우저는 viewport 설정이 바뀌면 배율을 다시 맞춘다. 곧 원래 설정으로 돌려놓으므로 손가락 확대를 막지 않는다.
-function resetZoom() {
-	const viewport = document.querySelector('meta[name="viewport"]');
-	if (!viewport || zoomResetTimer !== null) {
-		return;
-	}
-	const content = viewport.getAttribute('content');
-	viewport.setAttribute('content', `${content}, maximum-scale=1`);
-	zoomResetTimer = setTimeout(() => {
-		viewport.setAttribute('content', content);
-		zoomResetTimer = null;
-	}, ZOOM_RESET_HOLD_MS);
+export function inputScale(fontPx) {
+	return fontPx > 0 && fontPx < INPUT_FONT_PX ? fontPx / INPUT_FONT_PX : 1;
 }
 
 /** 확인을 묻는다. danger면 확인 버튼이 빨강이고(삭제), 처음 포커스는 안전한 쪽(취소)에 둔다. */

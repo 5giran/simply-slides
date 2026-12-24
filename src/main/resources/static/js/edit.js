@@ -20,7 +20,7 @@ import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
 } from './stock-photos.js';
-import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, onLongPress, openDialog, restoreZoomAfterEditing, toast } from './ui.js';
+import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, inputScale, onLongPress, openDialog, toast } from './ui.js';
 
 const state = {
 	token: location.hash.slice(1),
@@ -141,9 +141,13 @@ function startEditing(slot) {
 	const multiline = slot.hasAttribute('data-multiline');
 	const original = getField(currentSlide().content, field) ?? '';
 
-	// 입력 칸(textarea)은 값을 글자로만 다룬다. 칸의 글꼴·크기·정렬을 그대로 물려받는다(slide.css .slot-input).
+	// 입력 칸(textarea)은 값을 글자로만 다룬다. 칸의 글꼴·정렬을 그대로 물려받는다(slide.css .slot-input).
+	// iPhone은 글자가 16px보다 작은 입력 칸에 들어가면 화면을 키우고 되돌리지 않는다. 글자가 작은 칸은 입력 칸의 글자를
+	// 16px로 두고, 칸의 글자와 같은 크기로 보이게 줄여 그린다.
+	const scale = inputScale(parseFloat(getComputedStyle(slot).fontSize));
 	const input = toDom(h('textarea', {
-		class: 'slot-input',
+		class: scale < 1 ? 'slot-input slot-input--small' : 'slot-input',
+		cssVars: { '--input-scale': scale },
 		rows: '1',
 		value: original,
 		'aria-label': '슬라이드 글자',
@@ -165,7 +169,15 @@ function startEditing(slot) {
 			input.blur();
 		}
 	});
-	input.addEventListener('input', () => fitHeight(input));
+	// 줄여 그린 입력 칸은 차지하는 자리까지 줄지는 않는다. 그래서 칸의 자리는 같은 글을 담은 보이지 않는 글이 잡고,
+	// 입력 칸은 그 위에 겹쳐 놓는다. 고치는 동안에도 칸의 높이가 슬라이드에 그려질 높이와 같다.
+	const box = toDom(h('span', { class: 'slot-edit' }, [h('span', { class: 'slot-edit__sizer', 'aria-hidden': 'true' }, [sizerText(original)])]));
+	const sizer = box.firstChild;
+	box.append(input);
+	input.addEventListener('input', () => {
+		sizer.replaceChildren(sizerText(input.value));
+		fitHeight(input);
+	});
 	input.addEventListener('blur', () => {
 		// 한 줄짜리 칸에 여러 줄을 붙여 넣으면 한 줄로 잇는다.
 		const value = multiline ? input.value : input.value.replace(/\s*\n\s*/g, ' ');
@@ -173,13 +185,15 @@ function startEditing(slot) {
 	}, { once: true });
 
 	slot.classList.remove('is-empty');
-	slot.replaceChildren(input);
+	slot.replaceChildren(box);
 	fitHeight(input);
-	// iPhone은 작은 글자의 입력 칸에 들어갈 때 화면을 키운다. 입력이 끝나면 고치기 전 배율로 되돌린다.
-	// 다른 글자 칸으로 바로 옮겨 갔으면(새 입력 칸이 있다) 그 칸이 끝날 때 되돌린다.
-	restoreZoomAfterEditing(input, () => root.querySelector('.slot-input') !== null);
 	input.focus();
 	input.setSelectionRange(input.value.length, input.value.length);
+}
+
+// 자리를 잡는 글. 끝에 폭이 없는 글자를 붙여서, 빈 칸이나 줄바꿈으로 끝난 글도 마지막 줄의 높이를 차지하게 한다.
+function sizerText(value) {
+	return `${value}\u200b`;
 }
 
 // 입력 칸의 높이를 내용에 맞춘다. CSS(field-sizing)가 해 주는 브라우저에서는 아무것도 하지 않는다.

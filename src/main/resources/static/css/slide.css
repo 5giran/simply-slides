@@ -64,7 +64,9 @@
 .slide .fit-4 {
 	font-weight: 800;
 	line-height: 1.3;
-	letter-spacing: -0.01em;
+	/* 변수로 두는 이유: 편집 중인 입력 칸(.slot-input)이 자기 글자 크기를 기준으로 같은 자간을 쓴다. */
+	--tracking: -0.01em;
+	letter-spacing: var(--tracking);
 	text-wrap: balance;
 }
 
@@ -347,23 +349,46 @@
 	font-size: 3.2cqi;
 }
 
-/* ── 편집 중인 칸: 글자 칸 자리에 입력 칸(textarea)이 같은 글꼴·크기로 들어간다 ──
-   휴대폰 폭에서는 글자가 16px보다 작아서 iPhone이 화면을 키운다. 키우는 것은 두고, 입력이 끝나면 되돌린다(js/ui.js restoreZoomAfterEditing). */
+/* ── 편집 중인 칸: 글자 칸 자리에 입력 칸(textarea)이 같은 글꼴·크기로 보이게 들어간다 ──
+   칸의 자리는 같은 글을 담은 보이지 않는 글(.slot-edit__sizer)이 잡고, 입력 칸은 그 위에 겹쳐 놓인다(js/edit.js startEditing). */
+.slide .slot-edit {
+	display: block;
+	position: relative;
+}
+
+.slide .slot-edit__sizer {
+	display: block;
+	visibility: hidden;
+	user-select: none;
+}
+
 .slide .slot-input {
 	display: block;
-	width: 100%;
+	position: absolute;
+	top: 0;
+	left: 0;
+	/* --input-scale: 입력 칸을 줄여 그리는 비율(1이면 그대로). 줄이기 전의 폭을 그만큼 넓혀서, 줄인 뒤의 폭이 칸과 같게 한다. */
+	width: calc(100% / var(--input-scale, 1));
+	transform: scale(var(--input-scale, 1));
+	transform-origin: 0 0;
 	margin: 0;
 	padding: 0;
 	border: 0;
 	border-radius: 0;
-	outline: 0.4cqi solid var(--slide-mark);
-	outline-offset: 0.6cqi;
+	outline: calc(0.4cqi / var(--input-scale, 1)) solid var(--slide-mark);
+	outline-offset: calc(0.6cqi / var(--input-scale, 1));
 	background: transparent;
 	color: inherit;
 	font: inherit;
-	letter-spacing: inherit;
+	letter-spacing: var(--tracking, normal);
 	text-align: inherit;
 	resize: none;
 	overflow: hidden;
 	field-sizing: content; /* 내용 높이에 맞춘다. 지원하지 않는 브라우저는 JS가 높이를 맞춘다(edit.js). */
+}
+
+/* 글자가 16px보다 작은 칸의 입력 칸. iPhone은 글자가 16px보다 작은 입력 칸에 포커스가 가면 화면을 키우고 되돌리지 않는다.
+   글자는 16px로 두고 --input-scale(칸의 글자 크기 / 16)로 줄여 그려서, 보이는 크기는 칸의 글자와 같다. */
+.slide .slot-input--small {
+	font-size: 16px;
 }

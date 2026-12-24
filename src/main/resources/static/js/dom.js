@@ -52,7 +52,7 @@ export function toDom(node, doc = document) {
 	return element;
 }
 
-// 요소마다 값이 달라서 class로 적을 수 없는 모양(이미지의 대표 색, 칸 안에서 이미지가 놓일 자리)을 넣는 유일한 통로.
+// 요소마다 값이 달라서 class로 적을 수 없는 모양(이미지의 대표 색, 칸 안에서 이미지가 놓일 자리, 입력 칸을 줄여 그릴 비율)을 넣는 유일한 통로.
 // - 이름은 이 목록에 든 CSS 변수만 받는다. 변수를 어디에 쓸지는 CSS 파일이 정하므로, 값이 닿는 속성이 정해져 있다.
 // - 값은 색(#rrggbb)이나 숫자만 받는다. url()이나 다른 선언을 끼워 넣을 수 없다.
 // - style 속성 문자열이 아니라 CSSOM(style.setProperty)으로 넣는다. 인라인 스타일을 막는 CSP(style-src)는
@@ -64,6 +64,7 @@ const CSS_VARIABLES = {
 	'--image-y': isNumber,
 	'--image-width': isNumber,
 	'--image-height': isNumber,
+	'--input-scale': isNumber,
 };
 
 function setCssVariables(element, variables) {
