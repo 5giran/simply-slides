@@ -8,7 +8,7 @@ services:
       OPENAI_BASE_URL: http://fake-llm:8000/v1
       OPENAI_API_KEY: perf-key
       # 동시 실행 상한. "개선 전"은 이 값을 1000으로 올려 상한이 없는 것과 같게 만들어 잰다.
-      APP_DRAFT_CONCURRENCY: ${DRAFT_CONCURRENCY:-2}
+      APP_LLM_CONCURRENCY: ${DRAFT_CONCURRENCY:-2}
       # 측정은 한 IP에서 초안을 수백 번 요청한다. 하루 횟수(IP 5번, 전체 200번)에 걸리면
       # 동시 실행 상한이 아니라 횟수 제한을 재게 되므로 측정할 때만 올린다.
       APP_DRAFT_DAILY_LIMIT_PER_IP: 1000000
