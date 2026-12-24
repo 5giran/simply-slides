@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface DeckRepository extends JpaRepository<Deck, Long> {
 
@@ -17,7 +18,7 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	 * uk_deck_share_token_hash로 덱을 찾고, 집계는 idx_deck_image_deck_status로 이 덱의 이미지 행만 본다.
 	 */
 	@Query("""
-			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.version,
+			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.version, d.lastUsedAt,
 				(select max(i.statusChangedAt) from DeckImage i where i.deckId = d.id))
 			from Deck d where d.shareTokenHash = :shareTokenHash
 			""")
@@ -57,5 +58,14 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	@Modifying
 	@Query("delete from Deck d where d.id = :id and d.version = :expectedVersion")
 	int deleteByIdAndVersion(long id, long expectedVersion);
+
+	/**
+	 * 마지막 사용 시각을 now로 고친다. 기록된 시각이 staleBefore보다 앞설 때만 고친다. 바뀐 행 수(1 또는 0)를 돌려준다.
+	 * 같은 덱의 요청이 동시에 여럿 와도 고치는 것은 하나다. 버전과 수정 시각은 건드리지 않는다(덱 내용이 바뀐 것이 아니다).
+	 */
+	@Transactional
+	@Modifying
+	@Query("update Deck d set d.lastUsedAt = :now where d.id = :id and d.lastUsedAt < :staleBefore")
+	int recordUse(long id, Instant now, Instant staleBefore);
 
 }
