@@ -23,7 +23,7 @@ class DeckUsageRecorderTests {
 
 	DeckRepository decks = mock(DeckRepository.class);
 
-	DeckUsageRecorder recorder = new DeckUsageRecorder(decks, new DeckProperties(Duration.ofDays(1)));
+	DeckUsageRecorder recorder = new DeckUsageRecorder(decks, new DeckProperties(Duration.ofDays(1), null));
 
 	@Test
 	void 기록에_실패해도_예외를_던지지_않는다() {
