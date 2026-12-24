@@ -119,6 +119,8 @@ export function editApi(token) {
 		replaceSlide: (etag, slideId, slide) => request('PUT', `/api/deck/slides/${slideId}`, { token, ifMatch: etag, body: slide }),
 		deleteSlide: (etag, slideId) => request('DELETE', `/api/deck/slides/${slideId}`, { token, ifMatch: etag }),
 		moveSlide: (etag, slideId, position) => request('PUT', `/api/deck/slides/${slideId}/position`, { token, ifMatch: etag, body: { position } }),
+		// 글 다듬기. 서버가 저장된 글을 읽어 제안만 돌려준다(본문 없음, If-Match 없음). 화면은 waitMs까지만 기다린다.
+		polishSlide: (slideId, waitMs) => request('POST', `/api/deck/slides/${slideId}/polish`, { token, signal: AbortSignal.timeout(waitMs) }),
 		// 이미지. 올리기와 처리는 덱 버전을 올리지 않으므로 If-Match가 없다. 삭제만 덱 버전을 올린다.
 		listImages: () => request('GET', '/api/deck/images', { token }),
 		createImageUpload: (contentType, size) => request('POST', '/api/deck/images/uploads', { token, body: { contentType, size } }),
