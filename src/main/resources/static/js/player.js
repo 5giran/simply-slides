@@ -4,10 +4,9 @@
 
 import { h, mount, toDom } from './dom.js';
 import { slideImages, slideTree } from './slide-render.js';
+import { swipeDirection } from './swipe.js';
 import { button } from './ui.js';
 
-// 손가락이 가로로 이만큼 움직이면 탭이 아니라 넘기기(스와이프)로 본다.
-const SWIPE_PX = 40;
 // 스크롤 보기에서 시작하는 장의 앞뒤 이만큼은 처음부터 그린다. 그 밖의 장은 화면에 가까워질 때 그린다.
 const EAGER_PAGES = 1;
 // 한 장씩 보기에서 미리 받아 둘 다음 장의 수. 넘겼을 때 이미지가 이미 와 있게 한다.
@@ -129,11 +128,11 @@ export function openPlayer({ slides, images = null, index = 0, fullscreen = fals
 			press.swiped = false;
 		},
 		releaseStage: (event) => {
-			const dx = event.clientX - press.x;
-			const dy = event.clientY - press.y;
-			if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+			// 탭인지 넘기기인지는 편집 화면과 같은 기준으로 가린다(swipe.js). 왼쪽으로 밀면 다음 장이다.
+			const direction = swipeDirection(event.clientX - press.x, event.clientY - press.y);
+			if (direction !== 0) {
 				press.swiped = true;
-				go(dx < 0 ? 1 : -1); // 왼쪽으로 밀면 다음 장
+				go(direction);
 			}
 		},
 		toggleMode: () => {

@@ -346,6 +346,15 @@ p {
 	gap: var(--space-1);
 	min-height: calc(100dvh - var(--topbar-height) - var(--bottombar-height) - var(--space-2) - env(safe-area-inset-bottom));
 	padding-bottom: var(--space-2);
+	/* 가로로 미는 손가락은 옆 장으로 넘기는 데 쓴다(js/swipe.js). 브라우저에는 세로 스크롤과 두 손가락 확대만 남긴다.
+	   이 줄이 없으면 브라우저가 가로 움직임도 자기 동작으로 가져가서(pointercancel) 손가락을 뗀 자리를 알 수 없다. */
+	touch-action: pan-y pinch-zoom;
+}
+
+/* 화면을 확대해 보는 중(js/edit.js가 붙인다)에는 넘기지 않으므로 모든 움직임을 브라우저에 준다.
+   그래야 한 손가락으로 확대한 화면을 좌우로도 옮길 수 있다. */
+.is-zoomed .stage {
+	touch-action: auto;
 }
 
 /* 세로 화면에서는 폭에 꽉 차고, 가로로 넓은 화면에서는 높이에 맞춰 줄인다. */

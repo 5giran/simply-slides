@@ -14,13 +14,14 @@ import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, changeLayout, defaultImageField, droppedMessage, getField, imageSlotKind,
 	layoutChangeTargets, layoutName, newContent, setField, setImage,
 } from './slide-content.js';
-import { openPlayer } from './player.js';
+import { openPlayer, stepIndex } from './player.js';
 import { isDeadShareLink, shareLinkChoice } from './share-link.js';
 import { slideTree } from './slide-render.js';
 import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
 } from './stock-photos.js';
+import { onSwipe, zoomedIn } from './swipe.js';
 import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, inputScale, onLongPress, openDialog, toast } from './ui.js';
 
 const state = {
@@ -1463,6 +1464,21 @@ root.addEventListener('click', (event) => {
 
 // 전체보기의 썸네일을 길게 누르면(마우스는 오른쪽 버튼) 옮기기·삭제 메뉴를 연다. 옮기는 중의 썸네일은 disabled라 듣지 않는다.
 onLongPress(root, '.thumb[data-slide-id]', (thumb) => openSlideActions(Number(thumb.dataset.slideId)));
+
+// 한 장 편집에서 슬라이드를 가로로 밀면 옆 장으로 간다(swipe.js). 첫 장과 마지막 장에서는 그대로다.
+// 글자를 고치는 중에는 넘기지 않는다. 입력 칸 위에서 움직이는 손가락은 커서를 옮기거나 글자를 고르는 중이다.
+// 화면을 확대해 보는 중에도 넘기지 않는다. 그동안에는 한 손가락이 확대한 화면을 옮긴다(app.css .is-zoomed).
+onSwipe(root, '.stage', {
+	enabled: () => !root.querySelector('.slot-input') && !zoomedIn(),
+	swipe: (direction) => {
+		const index = stepIndex(state.index, direction, state.deck.slides.length);
+		if (index !== state.index) {
+			state.index = index;
+			render();
+		}
+	},
+});
+window.visualViewport?.addEventListener('resize', () => root.classList.toggle('is-zoomed', zoomedIn()));
 
 root.addEventListener('keydown', (event) => {
 	if (event.key === 'Enter' && event.target.matches('.stage__slide [data-field]')) {
