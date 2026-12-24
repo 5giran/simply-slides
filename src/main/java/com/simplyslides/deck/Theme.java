@@ -21,7 +21,7 @@ public enum Theme {
 	// 검은 바탕.
 	DARK;
 
-	/** 새 덱의 테마. deck.theme 칸의 기본값(V18)과 같아야 한다. */
+	/** 새 덱의 테마. deck.theme 칸의 기본값(V5)과 같아야 한다. */
 	public static final Theme DEFAULT = LIGHT;
 
 	/**

@@ -94,7 +94,7 @@
 
 ## 테마: 이름은 서버가, 색은 스타일 파일이 정한다 (#56)
 - 문제: 덱에 값 하나(테마)를 더하는 일이 서버 검증, 덱 버전과 ETag, 네 화면(편집, 재생, 공유 보기, PDF)을 모두 지난다. 한 곳에서 정한 테마가 어디서나 같게 보여야 하고, 목록에 없는 값이 저장되면 안 된다.
-- 고른 것: 서버는 테마의 **이름**만 안다. `deck.theme`에 이름을 글자로 저장하고([V18](../../src/main/resources/db/migration/V18__deck_theme.sql)), 목록은 enum 하나다([Theme](../../src/main/java/com/simplyslides/deck/Theme.java)). 색 값은 화면의 스타일 파일 한 곳에 있다([frontend.md](frontend.md#화면-테마-56)).
+- 고른 것: 서버는 테마의 **이름**만 안다. `deck.theme`에 이름을 글자로 저장하고([V5](../../src/main/resources/db/migration/V5__deck_theme.sql)), 목록은 enum 하나다([Theme](../../src/main/java/com/simplyslides/deck/Theme.java)). 색 값은 화면의 스타일 파일 한 곳에 있다([frontend.md](frontend.md#화면-테마-56)).
   - 왜 색을 DB에 두지 않나: 색은 디자인이고 네 화면이 같은 파일로 그린다. DB에 두면 덱마다 색이 굳어서 테마의 색을 고쳐도 이미 만든 덱은 바뀌지 않고, 대비 기준을 통과했는지를 배포 전에 테스트로 확인할 수 없다.
   - 왜 enum인가: 레이아웃 종류와 같은 방식이다(`VARCHAR` + `@Enumerated(STRING)`). 테마를 더할 때 스키마를 바꾸지 않는다.
   - 대안: 테마 테이블을 따로 두고 FK로 묶는다. 목록을 배포 없이 바꿀 수 있지만, 색 값이 스타일 파일에 있는 한 이름만 있는 표가 되고 덱 조회에 조인이 하나 는다.
