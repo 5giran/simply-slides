@@ -13,8 +13,11 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.simplyslides.image.ImageProperties.QualitySearch;
 import com.sksamuel.scrimage.ImmutableImage;
 import com.sksamuel.scrimage.metadata.ImageMetadata;
 import com.sksamuel.scrimage.metadata.OrientationTools;
@@ -46,14 +49,23 @@ class ImageConverter {
 		ImageIO.setUseCache(false);
 	}
 
-	private final WebpWriter webpWriter;
+	private static final Logger log = LoggerFactory.getLogger(ImageConverter.class);
+
+	private final int webpQuality;
+
+	private final QualitySearch qualitySearch;
 
 	private final long maxPixels;
 
 	private final long decodeBudgetBytes;
 
 	ImageConverter(ImageProperties properties) {
-		this.webpWriter = WebpWriter.DEFAULT.withQ(properties.webpQuality());
+		this.webpQuality = properties.webpQuality();
+		this.qualitySearch = properties.qualitySearch();
+		if (qualitySearch.enabled() && (qualitySearch.step() < 1
+				|| qualitySearch.minQuality() > qualitySearch.maxQuality())) {
+			throw new IllegalArgumentException("app.image.quality-search의 범위가 잘못됐다: " + qualitySearch);
+		}
 		this.maxPixels = properties.maxPixels();
 		this.decodeBudgetBytes = properties.decodeBudget().toBytes();
 	}
@@ -78,7 +90,8 @@ class ImageConverter {
 		ImmutableImage smallest = null;
 		for (int variantWidth : ImageFile.variantWidths(width)) {
 			ImmutableImage scaled = variantWidth == image.width ? image : image.scaleToWidth(variantWidth);
-			variants.put(variantWidth, encode(scaled));
+			variants.put(variantWidth, qualitySearch.enabled() && Ssim.fits(scaled.awt()) ? encodeSearchingQuality(scaled)
+					: encode(scaled, webpQuality));
 			if (smallest == null) {
 				smallest = scaled;
 			}
@@ -170,13 +183,58 @@ class ImageConverter {
 		return converted;
 	}
 
+	/**
+	 * 이 이미지에 맞는 품질을 찾는다: 변환한 결과를 다시 풀어 변환 전과 견준 값(SSIM)이 기준 이상인 품질 가운데 가장 낮은 것.
+	 * 품질 후보는 min, min+step, ..., max다. 품질이 높을수록 SSIM이 높다고 보고 가운데부터 반씩 좁힌다(후보 7개면 3번 해 본다).
+	 * 가장 높은 품질도 기준을 못 넘으면 가장 높은 품질의 결과를 쓴다. 이미지를 실패시키지 않는다.
+	 * 해 볼 때마다 cwebp와 dwebp를 한 번씩 더 실행하므로 고정 품질보다 오래 걸린다(docs/performance.md 1번).
+	 */
+	private byte[] encodeSearchingQuality(ImmutableImage image) {
+		int low = 0;
+		int high = (qualitySearch.maxQuality() - qualitySearch.minQuality()) / qualitySearch.step();
+		byte[] chosen = null;
+		int chosenQuality = -1;
+		// 모든 후보가 기준을 못 넘으면 마지막으로 해 본 것이 가장 높은 품질이다.
+		byte[] lastTried = null;
+		int lastQuality = -1;
+		while (low <= high) {
+			int middle = (low + high) / 2;
+			lastQuality = qualitySearch.minQuality() + middle * qualitySearch.step();
+			lastTried = encode(image, lastQuality);
+			if (Ssim.of(image.awt(), decodeToCompare(lastTried)) >= qualitySearch.minSsim()) {
+				chosen = lastTried;
+				chosenQuality = lastQuality;
+				high = middle - 1;
+			}
+			else {
+				low = middle + 1;
+			}
+		}
+		if (chosen == null) {
+			log.debug("가로 {}: 품질 {}도 SSIM {}을 못 넘어 그대로 씀", image.width, lastQuality, qualitySearch.minSsim());
+			return lastTried;
+		}
+		log.debug("가로 {}: 품질 {}", image.width, chosenQuality);
+		return chosen;
+	}
+
 	// cwebp를 외부 프로세스로 실행한다(docs/decisions/image.md "WebP 인코딩"). 스레드가 인터럽트되면 프로세스를 끝내고 IOException을 던진다.
-	private byte[] encode(ImmutableImage image) {
+	private static byte[] encode(ImmutableImage image, int quality) {
 		try {
-			return image.bytes(webpWriter);
+			return image.bytes(WebpWriter.DEFAULT.withQ(quality));
 		}
 		catch (IOException e) {
 			throw new IllegalStateException("WebP 변환 실패", e);
+		}
+	}
+
+	// 방금 만든 WebP를 다시 픽셀로 푼다(dwebp 외부 프로세스). 가장 큰 것이 가로 1920이라 디코딩 예산을 따로 보지 않는다.
+	private static BufferedImage decodeToCompare(byte[] webp) {
+		try {
+			return ImmutableImage.loader().detectOrientation(false).detectMetadata(false).fromBytes(webp).awt();
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("변환한 WebP를 다시 읽지 못함", e);
 		}
 	}
 
