@@ -50,6 +50,44 @@ sudo -u deploy rm /opt/simply-slides/state/failed               # 실패해서 �
 - 22(TCP): 모든 IP에 연다. 로그인은 키로만 되고(비밀번호·root 로그인 끔), OpenSSH 보안 업데이트는 자동으로 받는다. 처음에는 관리자 IP에만 열었다가 바꿨다([작업 장소가 바뀌면 SSH가 막혔다](troubleshooting.md#작업-장소가-바뀌면-ssh가-막혔다)). 배포는 서버가 받아 가므로 SSH를 쓰지 않는다.
 - 그 밖의 포트는 열지 않는다. compose도 nginx 443 말고는 호스트에 포트를 열지 않는다(Docker가 연 포트는 ufw를 우회하므로 포트를 열지 않는 것이 1차 방어, 호스트 밖 방화벽이 2차 방어).
 
+## 오래된 덱과 쓰이지 않는 파일 정리
+서버가 사용자 데이터를 지우는 예약 작업 셋이다. 기본값은 모두 꺼짐이고 `/opt/simply-slides/.env`의 값 둘로 켠다. 값을 바꾼 뒤에는 `deploy.sh`로 앱 컨테이너를 다시 만든다. 켠 뒤 첫 실행은 앱이 뜨고 1시간 뒤다.
+
+| 값 | 켜면 | 지우는 것 | 되돌리기 |
+|---|---|---|---|
+| `DECK_CLEANUP_ENABLED=true` | 마지막으로 쓰인 지 181일(180일 + 기록 간격 1일)이 지난 덱을 1시간에 100개까지 지운다 | DB의 행(덱, 슬라이드, 덱 이미지, PDF 작업) | 백업(30일 보관)에 행이 남아 있다 |
+| `FILE_CLEANUP_ENABLED=true` | 어느 덱도 쓰지 않는 이미지 파일과 덱이 없어진 PDF 파일을 지운다 | R2의 파일과 `image_file` 행 | 없다. 파일은 백업하지 않는다 |
+
+- 켜는 순서: 덱 정리를 먼저 켜고 며칠 지켜본 뒤에 파일 정리를 켠다. 파일 정리를 켜기 전에는 잘못 지운 덱을 백업에서 되살리면 사진도 그대로다.
+- 덱 정리를 켜기 전에 지워질 덱을 세어 본다.
+
+  ```sql
+  -- 첫 실행부터 지워질 덱의 수와 가장 오래된 것
+  SELECT COUNT(*), MIN(last_used_at) FROM deck WHERE last_used_at < UTC_TIMESTAMP(6) - INTERVAL 181 DAY;
+  -- 파일 정리가 지울 이미지 파일의 수
+  SELECT COUNT(*) FROM image_file f
+  WHERE f.created_at < UTC_TIMESTAMP(6) - INTERVAL 1 DAY
+    AND NOT EXISTS (SELECT 1 FROM deck_image i WHERE i.image_file_id = f.id);
+  ```
+
+  - 마지막 사용 시각은 이 기능을 배포한 날부터 기록된다(그 전에 만든 덱은 배포한 시각으로 채웠다). 그래서 배포하고 181일이 지나기 전에는 첫 쿼리가 0이다.
+  - 남겨야 하는 덱(예: 소개 문서의 예시 덱)은 기간 안에 한 번 열면 된다. 공유 링크로 여는 것도 쓰인 것으로 센다.
+- 파일 정리를 켜기 전에 R2 API 토큰이 목록 읽기와 삭제를 할 수 있는지 본다. 토큰은 "객체 읽기·쓰기"로 만들었고 삭제는 이미 쓰고 있다(처리가 끝난 임시 파일). 목록 읽기는 이 작업이 처음 쓴다. 켠 뒤 첫 실행의 결과로 확인한다.
+- 돌고 있는지 보기
+
+  ```bash
+  APP=$(sudo docker ps -qf label=com.docker.compose.service=app)
+  # 작업마다 간격, 마지막 실행 시각과 결과가 나온다(DeckCleanupJob, ImageFileCleanupJob, PdfFileCleanupJob)
+  sudo docker exec "$APP" curl -s localhost:8081/actuator/scheduledtasks
+  # 지운 것이 있을 때만 로그가 남는다. 덱은 지울 때마다 한 줄(덱 ID, 마지막 사용 시각)을 남긴다
+  sudo docker logs "$APP" 2>&1 | grep -E "삭제: 마지막 사용|지웠다|정리 실패|다 지우지 못함"
+  ```
+
+  - `PDF 파일 정리 실패`가 되풀이되면 R2 토큰의 권한(목록 읽기)을 본다.
+  - `저장소 파일을 다 지우지 못함`은 행은 지웠는데 R2의 파일이 남았다는 뜻이다. 로그에 적힌 키를 R2에서 직접 지운다. 두어도 서비스에는 영향이 없고 저장 공간만 차지한다.
+- 잘못 지운 덱 되살리기: 덱 하나만 되살리는 도구는 없다. 백업을 다른 MySQL에 되살린 뒤([복구 순서](#백업과-복구)) 그 덱의 행(`deck`, `slide`, `deck_image`, `pdf_export`)을 옮긴다. 파일 정리가 꺼져 있었으면 사진은 R2에 그대로 있다.
+- 끄기: 값을 `false`로 바꾸거나 지우고 `deploy.sh`를 실행한다. 끈 동안에도 마지막 사용 시각은 기록된다.
+
 ## 백업과 복구
 - 매일 04:00(KST) `backup.sh`가 `mysqldump --single-transaction`을 gzip으로 압축해 R2 백업 전용 버킷 `mysql/simply_slides-{UTC 시각}.sql.gz`에 올린다. 30일이 지난 파일은 버킷의 수명 주기 규칙이 지운다.
 - 이미지·PDF는 처음부터 R2에 있어서 DB만 백업한다.
