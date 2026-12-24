@@ -1,0 +1,7 @@
+# 이미지별 품질 탐색을 켜고 잴 때만 compose.yaml 위에 덮어쓴다(perf/image-size/README.md).
+services:
+  app:
+    environment:
+      APP_IMAGE_QUALITY_SEARCH_ENABLED: "true"
+      # 크기별로 고른 품질을 로그에 남긴다. 환경 변수 이름은 소문자로 바뀌므로 클래스가 아니라 패키지 단위로 켠다.
+      LOGGING_LEVEL_COM_SIMPLYSLIDES_IMAGE: debug

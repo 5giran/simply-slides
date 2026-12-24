@@ -43,7 +43,7 @@ public class WebpQuality {
 	static final int BYTES_PER_OTHER_PIXEL = 12;
 
 	record Row(String name, String group, int width, int quality, int bytes, double ssim, double ssimLuma,
-			double encodeMs) {
+			double encodeMs, double decodeMs, double ssimMs) {
 	}
 
 	public static void main(String[] args) throws Exception {
@@ -101,8 +101,15 @@ public class WebpQuality {
 						times[run] = (System.nanoTime() - started) / 1e6;
 					}
 					Arrays.sort(times);
-					double[] ssim = ssim(reference.awt(), decodeWebp(webp));
-					rows.add(new Row(name, group, width, quality, webp.length, ssim[0], ssim[1], times[runs / 2]));
+					// 품질 탐색이 한 번 해 볼 때마다 더 드는 일: 다시 풀기와 SSIM 계산. 한 번씩만 잰다.
+					long started = System.nanoTime();
+					BufferedImage decoded = decodeWebp(webp);
+					double decodeMs = (System.nanoTime() - started) / 1e6;
+					started = System.nanoTime();
+					double[] ssim = ssim(reference.awt(), decoded);
+					double ssimMs = (System.nanoTime() - started) / 1e6;
+					rows.add(new Row(name, group, width, quality, webp.length, ssim[0], ssim[1], times[runs / 2],
+							decodeMs, ssimMs));
 				}
 			}
 			System.err.println("끝: " + name);
@@ -323,6 +330,10 @@ public class WebpQuality {
 						q.stream().mapToDouble(Row::ssimLuma).min().orElse(Double.NaN),
 						q.stream().mapToDouble(Row::encodeMs).average().orElse(Double.NaN));
 			}
+			System.out.printf("%n한 번 해 보는 데 드는 시간(평균): 변환 %.0fms + 다시 풀기 %.0fms + SSIM 계산 %.0fms%n",
+					ofWidth.stream().mapToDouble(Row::encodeMs).average().orElse(Double.NaN),
+					ofWidth.stream().mapToDouble(Row::decodeMs).average().orElse(Double.NaN),
+					ofWidth.stream().mapToDouble(Row::ssimMs).average().orElse(Double.NaN));
 			System.out.printf("%n표본별 SSIM (가로 %d)%n%n", width);
 			StringBuilder head = new StringBuilder("| 표본 |");
 			StringBuilder rule = new StringBuilder("|---|");
@@ -357,9 +368,9 @@ public class WebpQuality {
 		for (int i = 0; i < rows.size(); i++) {
 			Row r = rows.get(i);
 			json.append(String.format(Locale.ROOT,
-					"  {\"name\": \"%s\", \"group\": \"%s\", \"width\": %d, \"quality\": %d, \"bytes\": %d, \"ssim\": %.6f, \"ssimLuma\": %.6f, \"encodeMs\": %.1f}%s%n",
+					"  {\"name\": \"%s\", \"group\": \"%s\", \"width\": %d, \"quality\": %d, \"bytes\": %d, \"ssim\": %.6f, \"ssimLuma\": %.6f, \"encodeMs\": %.1f, \"decodeMs\": %.1f, \"ssimMs\": %.1f}%s%n",
 					r.name(), r.group(), r.width(), r.quality(), r.bytes(), r.ssim(), r.ssimLuma(), r.encodeMs(),
-					i < rows.size() - 1 ? "," : ""));
+					r.decodeMs(), r.ssimMs(), i < rows.size() - 1 ? "," : ""));
 		}
 		return json.append("]\n").toString();
 	}
