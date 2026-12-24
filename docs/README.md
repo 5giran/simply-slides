@@ -21,6 +21,7 @@
 | [decisions/deck.md](decisions/deck.md) | 토큰이 곧 권한, 동시 수정, 순서 변경, 슬라이드 내용과 규칙, 공유 조회 ETag |
 | [decisions/image.md](decisions/image.md) | WebP 인코딩, 업로드, 버킷, 처리 상한과 디코딩 예산, 중복 처리, 삭제, 정리 |
 | [decisions/stock.md](decisions/stock.md) | Pixabay 검색의 상한과 캐시, 동시 요청 합치기, 가져오기 |
+| [decisions/url-import.md](decisions/url-import.md) | URL로 이미지 가져오기: 내부망 공격(SSRF) 방어, 검사한 IP로만 연결, 내려받기의 상한과 대기열, 테스트 방법 |
 | [decisions/draft.md](decisions/draft.md) | 메모로 시작하기: AI의 역할과 한계, LLM 출력 검증, 호출 상한(동시 실행·시간·하루 횟수), 실패 코드, 연결 |
 | [decisions/pdf.md](decisions/pdf.md) | 렌더링 격리와 상한, 렌더링 토큰, 빈 PDF 막기, 파일 보관 |
 | [decisions/security.md](decisions/security.md) | 요청 횟수 제한, 보안 헤더 |

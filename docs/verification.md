@@ -116,6 +116,31 @@
 - `./gradlew build` 통과(서버 테스트 345개, 화면 테스트 293개).
 - 확인하지 못한 것: iPhone(WebKit)에서의 모든 것. 서버 응답을 기다린 뒤의 복사가 되는지(거절되면 공유 창이나 직접 복사하는 창이 뜨는지), PC에서 만든 덱을 iPhone에서 편집 링크로 열어 새로 만든 링크가 메모 앱에 붙고 열리는지. 배포한 뒤에 본다.
 
+## URL로 이미지 가져오기 (#17)
+로컬 compose(운영과 같은 숫자, 앱은 컨테이너 안)에서 실제 인터넷의 주소로 확인했다(2026-12-24). 화면은 없어서 API를 직접 불렀다: 덱을 만들고, `POST /api/deck/images/url`을 보내고, 상태 조회로 끝난 상태를 읽었다. 자동 테스트는 가짜 서버로만 돌기 때문에, TLS를 거치는 길과 실제 DNS는 여기서만 확인된다.
+
+| 확인한 것 | 보낸 주소 | 결과 |
+|---|---|---|
+| 공개 https 이미지 | `https://upload.wikimedia.org/…/PNG_transparency_demonstration_1.png` | 202 → `READY`, 800x600, 출처 `URL`, 출처 링크 없음 |
+| http에서 https로 리다이렉트 | 같은 주소를 `http://`로 | `READY` |
+| 다른 호스트로 리다이렉트(쿼리에 서명이 붙는 주소) | `https://picsum.photos/800/600` | `READY`, 800x600 |
+| 이 컴퓨터를 가리키는 표기 | `127.0.0.1`, `localhost`, `[::1]`, `[::ffff:127.0.0.1]`, `0.0.0.0`, `2130706433` | 모두 `BLOCKED_ADDRESS` |
+| 클라우드 메타데이터 | `http://169.254.169.254/latest/meta-data/` | `BLOCKED_ADDRESS` |
+| compose 안의 서비스 이름 | `http://mysql/`, `http://redis/`, `https://gotenberg/` | 모두 `BLOCKED_ADDRESS`(컨테이너 안에서 사설 IP로 풀린다) |
+| 16진수로 쓴 127.0.0.1 | `http://0x7f000001/` | `DOWNLOAD_FAILED`(이름을 풀지 못함) |
+| 형식이 틀린 주소 | `http://127.1/`, `http://localhost:8080/actuator/env`, `http://minio:9000/uploads/`, `http://upload.wikimedia.org@127.0.0.1/`, `file:///etc/passwd`, `ftp://…` | 모두 400 `VALIDATION_FAILED`(`url`, `INVALID`) |
+| 리다이렉트 3번 / 4번 | `https://httpbin.org/redirect/3`, `/redirect/4` | 3번은 끝까지 따라가서 받음(JSON이라 `UNSUPPORTED_FORMAT`), 4번은 `DOWNLOAD_FAILED`(리다이렉트가 3번을 넘음) |
+| 인증서가 틀린 https | `expired.badssl.com`(만료), `wrong.host.badssl.com`(이름이 다름), `self-signed.badssl.com`(모르는 기관) | 모두 `DOWNLOAD_FAILED`(TLS 연결 실패). 이름으로 인증서를 확인한다는 뜻이다 |
+| 이미지가 아닌 페이지 | `https://example.com/` | `UNSUPPORTED_FORMAT` |
+| 없는 이름, 200이 아닌 응답 | `http://no-such-host.invalid/a.jpg`, 없는 파일 주소 | 둘 다 `DOWNLOAD_FAILED` |
+| 횟수 제한 | 같은 IP에서 1분 안에 11번째 요청부터 | 429 `RATE_LIMITED`. 다음 1분이 시작되자 다시 받았다 |
+
+- 앱 로그에는 가져오기마다 한 줄이 남고, 주소는 `https://upload.wikimedia.org`처럼 호스트까지다. 경로와 쿼리(`/wikipedia/commons`, `hmac=`)가 든 줄은 0줄, ERROR는 0줄이다.
+- `self-signed.badssl.com`은 처음 한 번 연결 시간 초과(3초)로 끝났고, 다시 보내자 TLS 연결 실패로 끝났다. 어느 쪽이든 `DOWNLOAD_FAILED`다.
+- 확인하지 못한 것
+  - 공개 주소가 내부 주소로 리다이렉트하는 경우를 실제 인터넷으로는 만들지 못했다. 공개 리다이렉트 서비스 두 곳(`httpbin.org/redirect-to`, `httpbingo.org/redirect-to`)이 이 요청을 403으로 거절했다. 이 경우는 자동 테스트(가짜 서버가 `169.254.169.254`와 내부 이름으로 리다이렉트)로만 확인했다.
+  - 운영 서버에서의 동작. 배포한 뒤 공개 주소 하나와 `http://169.254.169.254/`(운영 서버에는 실제 메타데이터 주소가 있다)를 보내 본다.
+
 ## 무료 소재 검색과 가져오기 API (#12)
 로컬 compose(운영과 같은 숫자)에서 실제 Pixabay를 불렀다. 화면은 아직 없어서 API를 직접 불렀다. 호출 수는 Pixabay 응답의 `X-RateLimit-Remaining`으로 셌다(앞뒤로 한 번씩 직접 부르고 그 사이에 줄어든 수에서 직접 부른 1을 뺐다).
 
