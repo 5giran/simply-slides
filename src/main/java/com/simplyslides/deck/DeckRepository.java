@@ -1,6 +1,7 @@
 package com.simplyslides.deck;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -87,5 +88,9 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	@Modifying
 	@Query("delete from Deck d where d.id = :id and d.lastUsedAt < :before")
 	int deleteIfUnusedSince(long id, Instant before);
+
+	/** ids 가운데 지금 있는 덱의 ID. PDF 파일 정리가 "덱이 없어진 파일"을 가릴 때 쓴다. 기본 키로 찾는다. */
+	@Query("select d.id from Deck d where d.id in :ids")
+	List<Long> findExistingIds(Collection<Long> ids);
 
 }
