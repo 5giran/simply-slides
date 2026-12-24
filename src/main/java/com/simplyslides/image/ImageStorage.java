@@ -128,4 +128,16 @@ public class ImageStorage {
 		}
 	}
 
+	/**
+	 * 이미지 파일 하나의 저장소 파일을 모두 지운다: 크기별 WebP(공개 버킷)와 원본(비공개 버킷).
+	 * 없는 키를 지워도 저장소는 성공으로 답한다. 하나라도 실패하면 예외가 그대로 나간다(부르는 쪽이 남은 파일을 기록한다).
+	 * 한 번에 여러 키를 지우는 요청(DeleteObjects)은 쓰지 않는다. 파일 하나에 많아야 네 개이고, 키 하나를 지우는 요청은 운영 저장소(R2)에서 이미 쓰고 있다.
+	 */
+	public void deleteFile(ImageFile file) {
+		for (int width : file.variantWidths()) {
+			s3.deleteObject(delete -> delete.bucket(publicBucket).key(file.variantKey(width)));
+		}
+		s3.deleteObject(delete -> delete.bucket(privateBucket).key(file.getOriginalKey()));
+	}
+
 }
