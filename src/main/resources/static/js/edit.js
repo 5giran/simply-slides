@@ -6,8 +6,9 @@ import { ApiError, editApi, errorMessage, getSharedDeck, imageInUseMessage } fro
 import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, forgetShareToken, rememberDeck, rememberShareToken, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
-import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
-import { imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
+import { imageMap } from './image-fit.js';
+import { onPhotoMove } from './image-move.js';
+import { cropTarget, imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
 import { ACCEPTED_TYPES, prepareFile, uploadImage, waitForImage } from './image-upload.js';
 import { makePdf, pdfErrorMessage, pdfExportView, pdfFailureMessage } from './pdf-export.js';
 import {
@@ -610,6 +611,11 @@ async function openImagePanel({ field = null, create = null, change = null } = {
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
 	listenForImageDelete(document.querySelector('.image-panel'));
+	// 미리보기의 사진을 끌어 보일 위치를 정한다(image-move.js). 끄는 동안에는 미리보기만 움직이고, 손가락을 모두 뗐을 때 한 번 저장한다.
+	onPhotoMove(document.querySelector('.image-panel'), {
+		current: () => (state.panel ? cropTarget({ slide: panelSlide(), field: state.panel.field, images: state.images }) : null),
+		save: (crop) => changeSlot((slot) => ({ ...slot, crop })),
+	});
 	// 결과를 보던 위치를 기억한다. 패널을 닫았다 열어도, 이 덱의 이미지를 보다 돌아와도 그 자리에서 이어 본다.
 	panelDialog().addEventListener('scroll', (event) => {
 		if (state.stock.open) {
@@ -759,11 +765,8 @@ const panelActions = {
 	// 표시 방식. 전체 보이기로 바꿔도 보일 영역은 남겨서, 채우기로 돌아오면 고른 위치가 그대로다.
 	setFit: (fit) => changeSlot((slot) => ({ ...slot, fit })),
 
-	// 기준점 버튼: 이미지와 칸의 비율로 보일 영역(0~1 비율)을 만들어 저장한다.
-	setAnchor: (anchor) => changeSlot((slot, kind) => {
-		const ratio = imageRatio(imageMap(state.images).get(slot.imageId));
-		return ratio === null ? slot : { ...slot, crop: anchorCrop(anchor, ratio, SLOT_RATIOS[kind]) };
-	}),
+	// [처음 위치로]: 저장된 영역을 지운다. 영역이 없으면 가운데 기준으로 칸을 꽉 채워 그린다(넣었을 때의 모습).
+	resetCrop: () => changeSlot(({ crop, ...slot }) => slot),
 
 	remove: () => {
 		const slide = panelSlide();

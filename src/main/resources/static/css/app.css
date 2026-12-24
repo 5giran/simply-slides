@@ -471,6 +471,19 @@ p {
 	pointer-events: none;
 }
 
+/* 사진을 끌어 보일 위치를 정하는 미리보기(js/image-move.js).
+   - touch-action: none: 이 위에서 움직이는 손가락은 사진을 옮기는 데만 쓴다. 없으면 브라우저가 판을 스크롤하거나
+     화면을 확대하면서 동작을 가져간다(pointercancel). 판은 미리보기 밖을 밀어 스크롤한다.
+   - user-select, touch-callout: 길게 누를 때 글자 고르기나 사진 메뉴가 뜨지 않게 한다. */
+.image-panel__preview--movable {
+	pointer-events: auto;
+	touch-action: none;
+	cursor: grab;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
 /* 같은 종류의 버튼을 한 줄에 같은 폭으로 */
 .button-row {
 	display: grid;

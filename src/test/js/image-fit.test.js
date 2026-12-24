@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-	ANCHORS, SLOT_RATIOS, anchorCrop, anchorOf, cropAxis, imageBox, imageMap, imageRatio, imageSources, pixabayLink, safeColor, safeImageUrl,
+	SLOT_RATIOS, coverCrop, imageBox, imageMap, imageRatio, imageSources, pixabayLink, safeColor, safeImageUrl, shownCrop,
 } from '../../main/resources/static/js/image-fit.js';
 import { deepFreeze } from './support.js';
 
@@ -112,36 +112,44 @@ test('이미지 목록을 ID로 찾는 Map으로 바꾼다', () => {
 
 const IMAGE_RATIOS = [4 / 3, 3 / 4, 16 / 9, 1, 3, 1 / 3];
 
-test('기준점 영역은 원본 안에 있고 칸과 같은 비율이다', () => {
+// 칸을 꽉 채우는 영역을 남는 방향의 시작(0)·가운데(0.5)·끝(1)에 둔 것.
+const POSITIONS = [0, 0.5, 1];
+function coverAt(position, ratio, slotRatio) {
+	const cover = coverCrop(ratio, slotRatio);
+	return { ...cover, x: (1 - cover.width) * position, y: (1 - cover.height) * position };
+}
+
+test('칸을 꽉 채우는 영역은 원본 안에 있고 칸과 같은 비율이고 가운데에 있다', () => {
 	for (const slotRatio of Object.values(SLOT_RATIOS)) {
 		for (const ratio of IMAGE_RATIOS) {
-			for (const anchor of ANCHORS) {
-				const crop = anchorCrop(anchor, ratio, slotRatio);
+			const crop = coverCrop(ratio, slotRatio);
 
-				assert.ok(crop.x >= 0 && crop.y >= 0 && crop.width > 0 && crop.height > 0, JSON.stringify(crop));
-				assert.ok(crop.x + crop.width <= 1 + 1e-9 && crop.y + crop.height <= 1 + 1e-9, JSON.stringify(crop));
-				close((crop.width * ratio) / crop.height, slotRatio, '영역의 비율');
-			}
+			assert.ok(crop.x >= 0 && crop.y >= 0 && crop.width > 0 && crop.height > 0, JSON.stringify(crop));
+			assert.ok(crop.x + crop.width <= 1 + 1e-9 && crop.y + crop.height <= 1 + 1e-9, JSON.stringify(crop));
+			close((crop.width * ratio) / crop.height, slotRatio, '영역의 비율');
+			close(crop.x * 2 + crop.width, 1, '좌우 가운데');
+			close(crop.y * 2 + crop.height, 1, '위아래 가운데');
+			// 한쪽은 원본을 다 쓴다(이보다 큰 영역은 없다)
+			assert.ok(Math.abs(crop.width - 1) < 1e-9 || Math.abs(crop.height - 1) < 1e-9, JSON.stringify(crop));
 		}
 	}
 });
 
-test('기준점으로 만든 영역을 그리면 그 기준점 쪽 가장자리가 칸에 맞는다(넣은 값이 그린 위치와 같다)', () => {
+test('한쪽 끝에 붙인 영역을 그리면 그쪽 가장자리가 칸에 맞는다(넣은 값이 그린 위치와 같다)', () => {
 	for (const slotRatio of Object.values(SLOT_RATIOS)) {
 		for (const ratio of IMAGE_RATIOS) {
-			const axis = cropAxis(ratio, slotRatio);
-			if (axis === null) {
+			if (Math.abs(ratio - slotRatio) < 1e-9) {
 				continue;
 			}
-			const [start, size] = axis === 'x' ? ['x', 'width'] : ['y', 'height'];
-			const boxOf = (anchor) => imageBox({ imageId: 1, crop: anchorCrop(anchor, ratio, slotRatio) }, ratio, slotRatio);
+			const [start, size] = ratio > slotRatio ? ['x', 'width'] : ['y', 'height'];
+			const boxOf = (position) => imageBox({ imageId: 1, crop: coverAt(position, ratio, slotRatio) }, ratio, slotRatio);
 
 			// 시작: 이미지의 왼쪽(위) 끝이 칸의 왼쪽(위) 끝에 온다
-			close(boxOf('start')[start], 0, 'start');
+			close(boxOf(0)[start], 0, 'start');
 			// 끝: 이미지의 오른쪽(아래) 끝이 칸의 오른쪽(아래) 끝에 온다
-			close(boxOf('end')[start] + boxOf('end')[size], 1, 'end');
+			close(boxOf(1)[start] + boxOf(1)[size], 1, 'end');
 			// 가운데: 양쪽으로 같은 만큼 넘친다
-			close(-boxOf('center')[start], boxOf('center')[start] + boxOf('center')[size] - 1, 'center');
+			close(-boxOf(0.5)[start], boxOf(0.5)[start] + boxOf(0.5)[size] - 1, 'center');
 		}
 	}
 });
@@ -149,8 +157,8 @@ test('기준점으로 만든 영역을 그리면 그 기준점 쪽 가장자리�
 test('채우기는 칸을 빈틈없이 덮고 이미지 비율을 지킨다', () => {
 	for (const [kind, slotRatio] of Object.entries(SLOT_RATIOS)) {
 		for (const ratio of IMAGE_RATIOS) {
-			for (const anchor of ANCHORS) {
-				const box = imageBox({ imageId: 1, fit: 'COVER', crop: anchorCrop(anchor, ratio, slotRatio) }, ratio, slotRatio);
+			for (const position of POSITIONS) {
+				const box = imageBox({ imageId: 1, fit: 'COVER', crop: coverAt(position, ratio, slotRatio) }, ratio, slotRatio);
 
 				assert.ok(box.x <= 1e-6 && box.y <= 1e-6 && box.x + box.width >= 1 - 1e-6 && box.y + box.height >= 1 - 1e-6, `${kind} ${JSON.stringify(box)}`);
 				close((box.width * slotRatio) / box.height, ratio, `${kind} 상자의 비율`);
@@ -163,7 +171,7 @@ test('영역을 정하지 않으면 가운데 기준으로 채운다', () => {
 	const ratio = 4 / 3;
 	const slotRatio = SLOT_RATIOS['full-photo'];
 
-	assert.deepEqual(imageBox({ imageId: 1 }, ratio, slotRatio), imageBox({ imageId: 1, crop: anchorCrop('center', ratio, slotRatio) }, ratio, slotRatio));
+	assert.deepEqual(imageBox({ imageId: 1 }, ratio, slotRatio), imageBox({ imageId: 1, crop: coverCrop(ratio, slotRatio) }, ratio, slotRatio));
 });
 
 test('전체 보이기는 이미지 전체를 칸 안 가운데에 둔다', () => {
@@ -191,7 +199,7 @@ test('확대한 영역(칸과 같은 비율의 작은 사각형)은 그 사각�
 test('다른 모양의 칸에서 만든 영역도 찌그러뜨리지 않고 영역의 가운데를 보여 준다', () => {
 	const ratio = 3 / 2;
 	// 16:9 칸에서 위쪽 기준으로 만든 영역을 정사각형 칸에 그린다
-	const crop = anchorCrop('start', ratio, SLOT_RATIOS.cover);
+	const crop = coverAt(0, ratio, SLOT_RATIOS.cover);
 
 	const box = imageBox({ imageId: 1, crop }, ratio, SLOT_RATIOS.member);
 
@@ -213,33 +221,25 @@ test('이미지의 가로세로를 모르면 칸에 꽉 찬 상자로 그린다'
 	assert.deepEqual(imageBox({ imageId: 1, fit: 'CONTAIN' }, null, 1), { x: 0, y: 0, width: 1, height: 1 });
 });
 
-test('기준점 버튼의 방향: 옆으로 긴 이미지는 좌우, 위아래로 긴 이미지는 위아래, 비율이 같으면 없다', () => {
-	assert.equal(cropAxis(3, 16 / 9), 'x');
-	assert.equal(cropAxis(1, 16 / 9), 'y');
-	assert.equal(cropAxis(1920 / 1080, 16 / 9), null);
-	assert.equal(cropAxis(1921 / 1080, 16 / 9), null);
-});
-
-test('저장된 영역이 어느 기준점인지 되찾는다', () => {
+test('지금 보이는 영역: 저장된 영역이 없거나 쓸 수 없으면 가운데, 있으면 그 영역이다', () => {
 	const ratio = 4 / 3;
 	const slotRatio = SLOT_RATIOS.cover;
+	const saved = { x: 0, y: 0.05, width: 1, height: 0.75 };
 
-	for (const anchor of ANCHORS) {
-		assert.equal(anchorOf(anchorCrop(anchor, ratio, slotRatio), ratio, slotRatio), anchor);
-	}
-	assert.equal(anchorOf(undefined, ratio, slotRatio), 'center');
-	assert.equal(anchorOf({ x: 0, y: 0.1, width: 1, height: 0.75 }, ratio, slotRatio), null);
+	assert.deepEqual(shownCrop(undefined, ratio, slotRatio), { x: 0, y: 0.125, width: 1, height: 0.75 });
+	assert.deepEqual(shownCrop({ x: 0.8, y: 0, width: 0.5, height: 1 }, ratio, slotRatio), shownCrop(undefined, ratio, slotRatio));
+	assert.deepEqual(shownCrop(saved, ratio, slotRatio), saved);
 });
 
-test('기준점 사각형은 소수 여섯 자리로 줄여도 이미지 밖으로 나가지 않는다', () => {
-	for (let width = 300; width <= 6000; width += 37) {
-		for (const slotRatio of Object.values(SLOT_RATIOS)) {
-			for (const anchor of ANCHORS) {
-				const crop = anchorCrop(anchor, width / 1000, slotRatio);
+test('지금 보이는 영역은 항상 칸과 같은 비율이다(다른 모양의 칸에서 만든 영역은 가운데를 지키며 줄인다)', () => {
+	const ratio = 4 / 3;
+	// 16:9 칸에서 만든 영역을 사진+글 칸(8:9)에서 본다
+	const made = { x: 0, y: 0.25, width: 1, height: 0.75 };
 
-				assert.ok(crop.x >= 0 && crop.y >= 0, `${anchor} ${width}`);
-				assert.ok(crop.x + crop.width <= 1 && crop.y + crop.height <= 1, `${anchor} ${width}`);
-			}
-		}
-	}
+	const shown = shownCrop(made, ratio, SLOT_RATIOS['photo-text']);
+
+	close((shown.width * ratio) / shown.height, SLOT_RATIOS['photo-text'], '영역의 비율');
+	close(shown.x + shown.width / 2, made.x + made.width / 2, '가로 가운데');
+	close(shown.y + shown.height / 2, made.y + made.height / 2, '세로 가운데');
+	assert.ok(shown.x >= 0 && shown.y >= 0 && shown.x + shown.width <= 1 + 1e-9 && shown.y + shown.height <= 1 + 1e-9);
 });
