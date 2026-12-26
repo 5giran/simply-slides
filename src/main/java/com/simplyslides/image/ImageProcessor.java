@@ -118,7 +118,18 @@ public class ImageProcessor {
 
 		ImageFile file = imageFiles.findByContentHash(contentHash)
 			.orElseGet(() -> convertAndStore(uploadKey, original, contentHash));
-		markReady(deckImageId, file);
+		if (markReady(deckImageId, file)) {
+			return;
+		}
+		// 찾아 둔 파일 행을 파일 정리(ImageFileCleanupJob)가 그 사이에 지웠다. 아무도 쓰지 않던 오래된 파일과 같은 사진이 마침 다시 올라온 경우다.
+		// 저장소의 파일도 함께 지워졌으므로 처음 보는 사진처럼 다시 변환해 저장한다(올린 파일은 처리가 끝날 때까지 남아 있다).
+		// 한 번만 다시 한다. 새로 만든 파일 행은 만든 지 하루가 지나야 정리 대상이 되므로, 두 번 연달아 지워질 수 없다.
+		log.info("이미지 {}가 쓰려던 파일 {}이 정리되어 다시 변환", deckImageId, file.getId());
+		ImageFile stored = imageFiles.findByContentHash(contentHash)
+			.orElseGet(() -> convertAndStore(uploadKey, original, contentHash));
+		if (!markReady(deckImageId, stored)) {
+			throw new IllegalStateException("이미지 파일 " + stored.getId() + "이 다시 변환한 직후에 없어졌다");
+		}
 	}
 
 	/**
@@ -144,20 +155,28 @@ public class ImageProcessor {
 	}
 
 	/**
+	 * 덱 이미지를 이 파일에 잇고 READY로 바꾼다. 이 파일 행이 그 사이에 지워져서 잇지 못했으면 false를 돌려준다.
+	 *
 	 * 이 덱이 같은 파일을 이미 쓰고 있으면 유니크 키(deck_id, image_file_id)에 걸린다.
 	 * 그때는 먼저 있던 덱 이미지를 쓰게 한다: 새 ID가 어디로 합쳐졌는지 기억해 두고 새 행을 지운다.
 	 * 기억하기가 먼저다. 순서가 반대면 그 사이의 조회가 404를 받는다.
 	 */
-	private void markReady(long deckImageId, ImageFile file) {
+	private boolean markReady(long deckImageId, ImageFile file) {
 		try {
 			deckImages.markReady(deckImageId, file, Instant.now());
+			return true;
 		}
-		catch (DataIntegrityViolationException alreadyInThisDeck) {
+		catch (DataIntegrityViolationException conflict) {
+			// 같은 예외가 두 경우에 온다. 파일 행이 없으면 FK에 걸린 것이고(파일 정리가 지웠다), 있으면 유니크 키에 걸린 것이다.
+			if (!imageFiles.existsById(file.getId())) {
+				return false;
+			}
 			DeckImage existing = deckImages.findById(deckImageId)
 				.flatMap(image -> deckImages.findByDeckIdAndImageFile(image.getDeckId(), file))
-				.orElseThrow(() -> alreadyInThisDeck);
+				.orElseThrow(() -> conflict);
 			mergedImages.remember(deckImageId, existing.getId());
 			deckImages.deleteProcessing(deckImageId);
+			return true;
 		}
 	}
 

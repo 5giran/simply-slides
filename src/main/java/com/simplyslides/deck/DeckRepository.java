@@ -1,11 +1,15 @@
 package com.simplyslides.deck;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface DeckRepository extends JpaRepository<Deck, Long> {
 
@@ -17,7 +21,7 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	 * uk_deck_share_token_hash로 덱을 찾고, 집계는 idx_deck_image_deck_status로 이 덱의 이미지 행만 본다.
 	 */
 	@Query("""
-			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.version,
+			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.version, d.lastUsedAt,
 				(select max(i.statusChangedAt) from DeckImage i where i.deckId = d.id))
 			from Deck d where d.shareTokenHash = :shareTokenHash
 			""")
@@ -57,5 +61,36 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	@Modifying
 	@Query("delete from Deck d where d.id = :id and d.version = :expectedVersion")
 	int deleteByIdAndVersion(long id, long expectedVersion);
+
+	/**
+	 * 마지막 사용 시각을 now로 고친다. 기록된 시각이 staleBefore보다 앞설 때만 고친다. 바뀐 행 수(1 또는 0)를 돌려준다.
+	 * 같은 덱의 요청이 동시에 여럿 와도 고치는 것은 하나다. 버전과 수정 시각은 건드리지 않는다(덱 내용이 바뀐 것이 아니다).
+	 */
+	@Transactional
+	@Modifying
+	@Query("update Deck d set d.lastUsedAt = :now where d.id = :id and d.lastUsedAt < :staleBefore")
+	int recordUse(long id, Instant now, Instant staleBefore);
+
+	/**
+	 * 예약 정리가 지울 후보: 마지막으로 쓰인 시각이 before보다 앞선 덱을 가장 오래 쓰이지 않은 것부터 limit개.
+	 * idx_deck_last_used(last_used_at)의 순서 그대로 읽는다. 대상이 아닌 덱(대부분)은 읽지 않는다.
+	 */
+	@Query("select d from Deck d where d.lastUsedAt < :before order by d.lastUsedAt, d.id")
+	List<Deck> findUnusedSince(Instant before, Limit limit);
+
+	/**
+	 * 후보 중 지금도 오래 쓰이지 않은 덱만 지운다. 지운 행 수(1 또는 0)를 돌려준다.
+	 * 후보를 읽은 뒤에 덱이 다시 쓰였을 수 있다(누가 공유 링크를 열어 시각이 새로 찍혔다). 그래서 ID만으로 지우지 않고 조건을 DELETE 문장에 다시 담는다.
+	 * 기록하는 UPDATE(recordUse)와 이 DELETE는 같은 덱 행의 잠금에서 줄을 선다. 기록이 먼저 커밋되면 이 문장은 새 시각을 보고 0행으로 끝난다.
+	 * 슬라이드, 덱 이미지, PDF 작업은 FK의 ON DELETE CASCADE로 DB가 함께 지운다. 문장 하나가 곧 트랜잭션 하나다.
+	 */
+	@Transactional
+	@Modifying
+	@Query("delete from Deck d where d.id = :id and d.lastUsedAt < :before")
+	int deleteIfUnusedSince(long id, Instant before);
+
+	/** ids 가운데 지금 있는 덱의 ID. PDF 파일 정리가 "덱이 없어진 파일"을 가릴 때 쓴다. 기본 키로 찾는다. */
+	@Query("select d.id from Deck d where d.id in :ids")
+	List<Long> findExistingIds(Collection<Long> ids);
 
 }

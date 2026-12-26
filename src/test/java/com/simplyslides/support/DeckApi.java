@@ -172,4 +172,21 @@ public class DeckApi {
 				deckId);
 	}
 
+	/** 덱의 마지막 사용 시각을 hours시간 전으로 돌린다. 실제로 기다리지 않고 "오래 쓰이지 않은 덱"을 만든다. */
+	public void lastUsedHoursAgo(TestDeck deck, long hours) {
+		jdbcTemplate.update("UPDATE deck SET last_used_at = UTC_TIMESTAMP(6) - INTERVAL ? HOUR WHERE id = ?", hours,
+				deck.id());
+	}
+
+	/** 기록된 마지막 사용 시각이 지금부터 몇 초 전인가. */
+	public long secondsSinceLastUse(TestDeck deck) {
+		return jdbcTemplate.queryForObject(
+				"SELECT TIMESTAMPDIFF(SECOND, last_used_at, UTC_TIMESTAMP(6)) FROM deck WHERE id = ?", Long.class,
+				deck.id());
+	}
+
+	public boolean deckExists(TestDeck deck) {
+		return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM deck WHERE id = ?", Integer.class, deck.id()) == 1;
+	}
+
 }
