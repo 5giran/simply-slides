@@ -47,6 +47,9 @@ class SecurityHeadersTests {
 	@Value("${app.image.public-base-url}")
 	String imagePublicBaseUrl;
 
+	@Value("${app.pdf.image-base-url}")
+	String printImageBaseUrl;
+
 	@Test
 	void 모든_응답에_Referrer_Policy_no_referrer와_Content_Security_Policy_헤더가_있다() throws Exception {
 		TestDeck deck = new DeckApi(mockMvc, jdbcTemplate).createDeck();
@@ -91,10 +94,13 @@ class SecurityHeadersTests {
 
 		URI images = URI.create(imagePublicBaseUrl);
 		URI uploads = storage.presignEndpoint();
+		// PDF 인쇄 화면은 사진을 fetch로 읽는다(js/print-photos.js).
+		URI printImages = URI.create(printImageBaseUrl);
 		assertThat(policy).contains("img-src 'self' blob: " + images.getScheme() + "://" + images.getAuthority())
 			// 무료 소재 검색 결과의 미리보기(Pixabay)
 			.contains(" https://cdn.pixabay.com https://pixabay.com;")
-			.contains("connect-src 'self' " + uploads.getScheme() + "://" + uploads.getAuthority() + ";")
+			.contains("connect-src 'self' " + uploads.getScheme() + "://" + uploads.getAuthority() + " "
+					+ printImages.getScheme() + "://" + printImages.getAuthority() + ";")
 			.contains("default-src 'self'")
 			.contains("frame-ancestors 'none'")
 			.doesNotContain("unsafe-inline");
