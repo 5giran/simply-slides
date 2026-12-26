@@ -131,12 +131,6 @@ docker compose down             # 데이터(volume)는 남는다. 지우려면 d
 | [verification.md](docs/verification.md) | 브라우저와 실제 외부 API로 손으로 확인한 기록 |
 | [operations.md](docs/operations.md) · [troubleshooting.md](docs/troubleshooting.md) | 서버 준비, 배포와 되돌리기, 백업과 복구 / 겪은 문제와 해결 |
 | [stack.md](docs/stack.md) | 확인한 버전 |
-| [CLAUDE.md](CLAUDE.md) · [ai-workflow.md](docs/ai-workflow.md) | 작업 규칙 / AI 코딩 도구에 맡긴 것과 직접 판단한 것 |
+| [CLAUDE.md](CLAUDE.md) | 작업 규칙 |
 
 문서마다 무엇이 있는지는 [docs/README.md](docs/README.md)에 있다.
-
-## AI 코딩 도구 활용
-
-- Claude Code가 Issue 단위로 구현해 브랜치를 올리고, 사람이 읽고 고친 뒤 PR을 연다. 규칙은 [CLAUDE.md](CLAUDE.md), 명세는 [docs/](docs)에 둔다.
-- 구현만 맡기지 않고 측정과 확인도 맡겼다. 상한만 넣은 측정에서 절반이 여전히 실패해 디코딩 예산을 더한 것, 테스트가 모두 통과한 뒤 로컬 compose에서 크롬이 `http://app:8080`을 https로 바꿔 여는 문제를 찾은 것이 그 과정에서 나왔다.
-- Issue별로 맡긴 것과 직접 판단한 것은 [docs/ai-workflow.md](docs/ai-workflow.md)에 있다.
