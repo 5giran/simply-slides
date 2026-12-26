@@ -34,7 +34,7 @@ import com.simplyslides.support.FakeLlmConfiguration;
 import com.simplyslides.support.MutableClock;
 
 /**
- * Issue #71 완료 조건: 글 다듬기의 하루 횟수 (docs/acceptance.md 11절, 숫자는 0절).
+ * Issue #71 완료 조건: 글 다듬기의 하루 횟수 (docs/acceptance.md 12절, 숫자는 0절).
  * 다른 테스트는 횟수를 풀어 두고 돈다. 여기서는 IP 하나의 횟수를 운영과 같은 20번으로 되돌리고, 서비스 전체는 23번으로 줄인다
  * (1,000번을 실제로 채우지 않으려는 것이다. 세는 방법은 같다). 메모 초안의 횟수도 운영과 같은 5번으로 되돌려, 두 통이 따로인지 본다.
  * 시간은 테스트용 시계로 돌린다. 테스트끼리 횟수가 섞이지 않게 테스트마다 다른 날짜와 새 IP를 쓴다.

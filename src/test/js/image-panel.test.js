@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { toDom } from '../../main/resources/static/js/dom.js';
-import { anchorCrop } from '../../main/resources/static/js/image-fit.js';
-import { imagePanelView, panelItems, slidesUsingImage, unusedFailures, upsertImage } from '../../main/resources/static/js/image-panel.js';
+import { cropTarget, imagePanelView, panelItems, slidesUsingImage, unusedFailures, upsertImage } from '../../main/resources/static/js/image-panel.js';
 import { byClass, deepFreeze, elements, fakeDocument, texts } from './support.js';
 
 // 4:3 사진. 16:9 칸에서는 위아래가, 정사각형 칸에서는 좌우가 잘린다.
@@ -20,7 +19,7 @@ function ready(id, extra = {}) {
 }
 
 const noop = () => {};
-const actions = { upload: noop, toggleStock: noop, pick: noop, selectField: noop, setFit: noop, setAnchor: noop, remove: noop };
+const actions = { upload: noop, toggleStock: noop, pick: noop, selectField: noop, setFit: noop, resetCrop: noop, remove: noop };
 const buttons = (tree) => elements(tree).filter((node) => node.tag === 'button');
 const label = (node) => texts(node).join('');
 const buttonOf = (tree, text) => buttons(tree).find((node) => label(node).startsWith(text));
@@ -174,46 +173,121 @@ test('레이아웃을 바꾸려고 사진을 고르는 중이면 그렇게 알�
 	assert.ok(texts(tree).some((text) => text.startsWith('사진+글 레이아웃으로 바꾸려면 사진이 필요해요')));
 });
 
-test('칸에 사진이 있으면 표시 방식과 보일 위치를 고를 수 있고, 지금 값이 눌려 있다', () => {
+test('칸에 사진이 있으면 표시 방식을 고를 수 있고, 지금 값이 눌려 있다', () => {
 	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1 } });
 
 	const tree = imagePanelView(model({ slide, field: 'image' }), actions);
 
-	// 4:3 사진을 16:9 칸에 채우면 위아래가 잘린다 → 위/가운데/아래
-	assert.deepEqual(buttons(byClass(tree, 'image-panel__group')[0]).map(label), ['채우기', '전체 보이기', '위', '가운데', '아래']);
-	assert.deepEqual(pressed(byClass(tree, 'image-panel__group')[0]), ['채우기', '가운데']);
+	assert.deepEqual(buttons(byClass(tree, 'image-panel__group')[0]).map(label), ['채우기', '전체 보이기', '처음 위치로']);
+	assert.deepEqual(pressed(byClass(tree, 'image-panel__group')[0]), ['채우기']);
 	// 지금 칸에 든 사진의 칸도 눌려 있다
 	assert.deepEqual(byClass(tree, 'image-tile').map((tile) => tile.attrs['aria-pressed']), ['false', 'true']);
 });
 
-test('옆으로 긴 사진은 왼쪽/가운데/오른쪽으로 고르고, 저장된 영역의 기준점이 눌려 있다', () => {
-	const images = [ready(1, { width: 4000, height: 1000 })];
-	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1, crop: anchorCrop('end', 4, 16 / 9) } });
+test('기준점 버튼은 없다. 보일 위치는 미리보기의 사진을 끌어서 정하고, 그 방법을 글자로 알려 준다', () => {
+	const tree = imagePanelView(model({ slide: slideOf('FULL_PHOTO', { image: { imageId: 1 } }), field: 'image' }), actions);
 
-	const tree = imagePanelView(model({ slide, field: 'image', images }), actions);
-
-	assert.deepEqual(pressed(byClass(tree, 'image-panel__group')[0]), ['채우기', '오른쪽']);
+	for (const name of ['위', '가운데', '아래', '왼쪽', '오른쪽']) {
+		assert.equal(buttonOf(tree, name), undefined, name);
+	}
+	assert.ok(texts(tree).includes('미리보기의 사진을 끌어 옮기고, 두 손가락으로 벌려 확대할 수 있어요.'));
 });
 
-test('전체 보이기에서는 잘리는 곳이 없어 보일 위치를 고르지 않는다', () => {
-	const slide = slideOf('PHOTO_TEXT', { image: { imageId: 1, fit: 'CONTAIN' }, text: '글' });
+test('채우기인 칸의 미리보기는 끌 수 있다: 표시가 붙고, 키보드로 포커스가 가고, 다시 그려도 포커스를 돌려받는다', () => {
+	const tree = imagePanelView(model({ slide: slideOf('FULL_PHOTO', { image: { imageId: 1 } }), field: 'image' }), actions);
+
+	const [preview] = byClass(tree, 'image-panel__preview');
+	assert.ok('data-crop-surface' in preview.attrs);
+	assert.equal(preview.attrs.tabindex, '0');
+	assert.equal(preview.attrs['data-key'], 'crop');
+	assert.equal(preview.attrs.role, 'group');
+	assert.ok(preview.attrs['aria-label'].includes('방향키'));
+	assert.equal(preview.attrs['aria-hidden'], undefined);
+	// 지금 고르는 칸에 표시가 붙는다
+	const [target] = elements(preview).filter((node) => 'data-crop-target' in node.attrs);
+	assert.ok(target.attrs.class.split(' ').includes('image-slot'));
+	assert.equal(elements(target).filter((node) => node.tag === 'img').length, 1);
+});
+
+test('전체 보이기에서는 잘리는 곳이 없어 끌 수 없다: 표시도, 안내도, [처음 위치로]도 없다', () => {
+	const slide = slideOf('PHOTO_TEXT', { image: { imageId: 1, fit: 'CONTAIN', crop: { x: 0, y: 0, width: 0.5, height: 0.5 } }, text: '글' });
 
 	const tree = imagePanelView(model({ slide, field: 'image' }), actions);
 
 	assert.deepEqual(buttons(byClass(tree, 'image-panel__group')[0]).map(label), ['채우기', '전체 보이기']);
 	assert.deepEqual(pressed(byClass(tree, 'image-panel__group')[0]), ['전체 보이기']);
+	const [preview] = byClass(tree, 'image-panel__preview');
+	assert.equal('data-crop-surface' in preview.attrs, false);
+	assert.equal(preview.attrs.tabindex, undefined);
+	assert.equal(preview.attrs['aria-hidden'], 'true');
+	assert.equal(texts(tree).some((text) => text.includes('끌어')), false);
 });
 
-test('버튼을 누르면 고른 표시 방식과 기준점을 넘긴다', () => {
+test('[처음 위치로]는 저장된 영역이 있을 때만 누를 수 있다', () => {
+	const reset = (image) => buttonOf(imagePanelView(model({ slide: slideOf('FULL_PHOTO', { image }), field: 'image' }), actions), '처음 위치로');
+
+	assert.equal(reset({ imageId: 1 }).attrs.disabled, true);
+	assert.equal(reset({ imageId: 1, crop: { x: 0, y: 0, width: 1, height: 0.75 } }).attrs.disabled, false);
+});
+
+test('버튼을 누르면 고른 표시 방식과 처음 위치로 되돌리기를 넘긴다', () => {
 	const calls = [];
-	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1 } });
-	const tree = imagePanelView(model({ slide, field: 'image' }), { ...actions, setFit: (fit) => calls.push(fit), setAnchor: (anchor) => calls.push(anchor) });
+	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1, crop: { x: 0, y: 0, width: 1, height: 0.75 } } });
+	const tree = imagePanelView(model({ slide, field: 'image' }), { ...actions, setFit: (fit) => calls.push(fit), resetCrop: () => calls.push('reset') });
 
 	buttonOf(tree, '전체 보이기').attrs.onclick();
-	buttonOf(tree, '위').attrs.onclick();
-	buttonOf(tree, '아래').attrs.onclick();
+	buttonOf(tree, '처음 위치로').attrs.onclick();
 
-	assert.deepEqual(calls, ['CONTAIN', 'start', 'end']);
+	assert.deepEqual(calls, ['CONTAIN', 'reset']);
+});
+
+test('아직 그릴 수 없는 사진(처리 중)이 든 칸은 끌 수 없다', () => {
+	const images = [{ id: 1, status: 'PROCESSING' }];
+	const slide = slideOf('FULL_PHOTO', { image: { imageId: 1 } });
+
+	const tree = imagePanelView(model({ slide, field: 'image', images }), actions);
+
+	assert.equal('data-crop-surface' in byClass(tree, 'image-panel__preview')[0].attrs, false);
+	assert.equal(buttonOf(tree, '처음 위치로'), undefined);
+});
+
+test('구성원 페이지의 미리보기에서는 지금 고른 사람의 사진 칸에만 표시가 붙는다', () => {
+	const slide = slideOf('TEAM', { members: [{ name: '김하나' }, { name: '이두리', image: { imageId: 2 } }, { name: '박세나', image: { imageId: 1 } }] });
+
+	const tree = imagePanelView(model({ slide, field: 'members.2.image' }), actions);
+
+	const [preview] = byClass(tree, 'image-panel__preview');
+	const slots = byClass(preview, 'image-slot');
+	assert.deepEqual(slots.map((slot) => 'data-crop-target' in slot.attrs), [false, false, true]);
+	// 세 번째 사람의 사진(1번 이미지)이다
+	assert.ok(elements(slots[2]).find((node) => node.tag === 'img').attrs.src.includes('/1/'));
+});
+
+test('끌기에 쓸 값: 지금 보이는 영역, 이미지의 비율, 칸의 비율', () => {
+	const images = [ready(1)];
+	const full = slideOf('FULL_PHOTO', { image: { imageId: 1 } });
+
+	// 4:3 사진을 16:9 칸에 넣은 직후: 가운데
+	assert.deepEqual(cropTarget({ slide: full, field: 'image', images }), { crop: { x: 0, y: 0.125, width: 1, height: 0.75 }, ratio: 4 / 3, slotRatio: 16 / 9 });
+	// 저장된 영역이 있으면 그 영역
+	const saved = { x: 0, y: 0.05, width: 1, height: 0.75 };
+	assert.deepEqual(cropTarget({ slide: slideOf('FULL_PHOTO', { image: { imageId: 1, crop: saved } }), field: 'image', images }).crop, saved);
+	// 구성원 사진은 정사각형 칸이고, 전체 보이기가 적혀 있어도 채우기다
+	const team = slideOf('TEAM', { members: [{ name: '가', image: { imageId: 1, fit: 'CONTAIN' } }] });
+	assert.equal(cropTarget({ slide: team, field: 'members.0.image', images }).slotRatio, 1);
+});
+
+test('끌 수 없는 칸에서는 끌기에 쓸 값이 없다(null)', () => {
+	const images = [ready(1), { id: 2, status: 'PROCESSING' }, ready(3, { width: undefined })];
+	const target = (layout, content, field) => cropTarget({ slide: slideOf(layout, content), field, images });
+
+	assert.equal(target('FULL_PHOTO', { image: { imageId: 1, fit: 'CONTAIN' } }, 'image'), null, '전체 보이기');
+	assert.equal(target('FULL_PHOTO', { image: { imageId: 2 } }, 'image'), null, '처리 중');
+	assert.equal(target('FULL_PHOTO', { image: { imageId: 3 } }, 'image'), null, '가로세로를 모름');
+	assert.equal(target('FULL_PHOTO', { image: { imageId: 9 } }, 'image'), null, '목록에 없는 사진');
+	assert.equal(target('FRONT_COVER', { title: '제목' }, 'image'), null, '사진이 없는 칸');
+	assert.equal(target('STATEMENT', { text: '글' }, null), null, '사진 칸이 없는 장');
+	assert.equal(cropTarget({ slide: null, field: null, images }), null, '장이 없음');
 });
 
 test('필수 칸의 사진은 뺄 수 없고, 선택 칸(표지 배경, 구성원 사진)은 뺄 수 있다', () => {
@@ -235,8 +309,9 @@ test('구성원 페이지는 누구의 사진인지 고르고, 표시 방식은 
 	assert.deepEqual(pressed(byClass(tree, 'image-panel__group')[0]), ['김하나']);
 	assert.deepEqual(selected, ['members.1.image']);
 	assert.equal(buttonOf(tree, '채우기'), undefined);
-	// 4:3 사진을 정사각형 칸에 채우면 좌우가 잘린다
-	assert.ok(buttonOf(tree, '왼쪽') && buttonOf(tree, '오른쪽'));
+	// 사진이 있는 사람을 골랐으므로 그 사진을 끌 수 있다
+	assert.ok('data-crop-surface' in byClass(tree, 'image-panel__preview')[0].attrs);
+	assert.ok(buttonOf(tree, '처음 위치로'));
 });
 
 test('사진이 없는 칸에서는 고칠 것이 없다(고르기만 한다)', () => {

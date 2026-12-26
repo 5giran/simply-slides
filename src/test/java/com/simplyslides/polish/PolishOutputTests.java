@@ -11,7 +11,7 @@ import com.simplyslides.slide.Layout;
 import com.simplyslides.slide.SlideContent.Statement;
 
 /**
- * LLM 출력 검사 가운데 숫자 검사 (docs/acceptance.md 11절 【단위】). 스프링 컨텍스트 없이 돈다.
+ * LLM 출력 검사 가운데 숫자 검사 (docs/acceptance.md 12절 【단위】). 스프링 컨텍스트 없이 돈다.
  * 서버가 "원문에 없는 내용이 생기지 않았다"에서 기계로 가려낼 수 있는 것은 숫자다. 어디까지 가려내는지를 여기에 적는다.
  */
 class PolishOutputTests {

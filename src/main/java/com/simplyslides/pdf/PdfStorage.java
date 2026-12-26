@@ -4,7 +4,12 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.OptionalLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -13,6 +18,7 @@ import com.simplyslides.common.config.StorageProperties;
 
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 
@@ -25,6 +31,11 @@ class PdfStorage {
 
 	record DownloadUrl(URL url, Instant expiresAt) {
 	}
+
+	static final String PREFIX = "pdfs/";
+
+	// 덱 ID는 0으로 시작하지 않는 숫자다. 이 모양이 아닌 키는 우리가 만든 PDF가 아니다.
+	private static final Pattern KEY = Pattern.compile("pdfs/([1-9][0-9]{0,17})/[0-9]+\\.pdf");
 
 	private final S3Client s3;
 
@@ -40,7 +51,30 @@ class PdfStorage {
 
 	/** 덱 ID와 버전이 자리를 정한다. 실패한 작업을 다시 만들면 같은 자리에 덮어쓴다. */
 	static String key(long deckId, long deckVersion) {
-		return "pdfs/" + deckId + "/" + deckVersion + ".pdf";
+		return PREFIX + deckId + "/" + deckVersion + ".pdf";
+	}
+
+	/** 키에 적힌 덱 ID. key()가 만든 모양(pdfs/{덱 ID}/{덱 버전}.pdf)이 아니면 비어 있다. */
+	static OptionalLong deckIdOf(String key) {
+		Matcher matcher = KEY.matcher(key);
+		return matcher.matches() ? OptionalLong.of(Long.parseLong(matcher.group(1))) : OptionalLong.empty();
+	}
+
+	/**
+	 * 저장소에 있는 PDF 파일의 키를 이름 순서로 limit개까지 읽는다. after가 있으면 그 키 다음부터 읽는다.
+	 * 호출 한 번이다(S3 API는 한 번에 1,000개까지 준다). 파일의 내용은 읽지 않는다.
+	 */
+	List<String> listKeys(@Nullable String after, int limit) {
+		return s3.listObjectsV2(list -> list.bucket(privateBucket).prefix(PREFIX).startAfter(after).maxKeys(limit))
+			.contents()
+			.stream()
+			.map(S3Object::key)
+			.toList();
+	}
+
+	/** 파일 하나를 지운다. 없는 키를 지워도 저장소는 성공으로 답한다. */
+	void delete(String key) {
+		s3.deleteObject(delete -> delete.bucket(privateBucket).key(key));
 	}
 
 	/**

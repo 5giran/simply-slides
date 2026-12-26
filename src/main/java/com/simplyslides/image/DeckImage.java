@@ -83,6 +83,14 @@ public class DeckImage {
 		return image;
 	}
 
+	/**
+	 * 주소에서 가져오는 이미지의 행. Pixabay처럼 올리는 단계가 없어서 처음부터 PROCESSING이다.
+	 * 가져온 주소는 담지 않는다. 주소의 쿼리에 서명이나 토큰이 들어 있을 수 있고, sourceUrl은 공유 조회 응답에 나가는 칸이다.
+	 */
+	public static DeckImage fromUrl(Long deckId, Instant now) {
+		return new DeckImage(deckId, ImageSource.URL, ImageStatus.PROCESSING, now);
+	}
+
 	public Long getId() {
 		return id;
 	}

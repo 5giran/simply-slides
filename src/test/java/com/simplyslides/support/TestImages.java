@@ -1,5 +1,6 @@
 package com.simplyslides.support;
 
+import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
@@ -31,6 +32,16 @@ public final class TestImages {
 
 	public static byte[] png(int width, int height) {
 		return encode(picture(width, height, BufferedImage.TYPE_INT_RGB), "png");
+	}
+
+	/** 가운데에 투명한 구멍이 뚫린 PNG. */
+	public static byte[] pngWithHole(int width, int height) {
+		BufferedImage image = picture(width, height, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		g.setComposite(AlphaComposite.Clear);
+		g.fillRect(width / 4, height / 4, width / 2, height / 2);
+		g.dispose();
+		return encode(image, "png");
 	}
 
 	/**

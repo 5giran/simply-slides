@@ -28,7 +28,7 @@ import com.simplyslides.support.FakeLlm;
 import com.simplyslides.support.FakeLlmConfiguration;
 
 /**
- * 하루 횟수를 셀 수 없을 때 (docs/acceptance.md 11절). 횟수가 비용의 상한이라서, 세지 못하면 LLM을 부르지 않는다.
+ * 하루 횟수를 셀 수 없을 때 (docs/acceptance.md 12절). 횟수가 비용의 상한이라서, 세지 못하면 LLM을 부르지 않는다.
  * 앱이 쓰는 Redis 연결을 아무도 듣지 않는 포트로 바꾼다. 연결이 실제로 거절된다.
  */
 @Import({ TestcontainersConfiguration.class, FakeLlmConfiguration.class, PolishRedisDownTests.DeadRedisConfiguration.class })

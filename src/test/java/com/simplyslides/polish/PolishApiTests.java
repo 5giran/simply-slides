@@ -51,7 +51,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Issue #71 완료 조건: 한 장의 글을 AI로 다듬기 (docs/acceptance.md 11절).
+ * Issue #71 완료 조건: 한 장의 글을 AI로 다듬기 (docs/acceptance.md 12절).
  * 실제 LLM 대신 가짜 서버를 부른다(메모 초안 테스트와 같은 가짜 서버). 시간 상한만 줄였다(요청 전체 20초 → 3초, 첫 호출 12초 → 2초).
  * 하루 횟수는 풀어 두었다(PolishQuotaTests가 따로 본다).
  */

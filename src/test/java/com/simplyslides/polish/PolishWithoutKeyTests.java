@@ -21,7 +21,7 @@ import com.simplyslides.support.DeckApi;
 import com.simplyslides.support.DeckApi.TestDeck;
 
 /**
- * LLM의 API 키가 없을 때 (docs/acceptance.md 11절). 다른 테스트들과 같은 설정이다: 키도 가짜 LLM도 없다.
+ * LLM의 API 키가 없을 때 (docs/acceptance.md 12절). 다른 테스트들과 같은 설정이다: 키도 가짜 LLM도 없다.
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest

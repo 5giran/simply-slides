@@ -6,15 +6,16 @@ import { ApiError, editApi, errorMessage, getSharedDeck, imageInUseMessage } fro
 import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, removeSlide, replaceSlide } from './deck-ops.js';
 import { findDeck, forgetDeck, forgetShareToken, rememberDeck, rememberShareToken, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
-import { SLOT_RATIOS, anchorCrop, imageMap, imageRatio } from './image-fit.js';
-import { imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
+import { imageMap } from './image-fit.js';
+import { onPhotoMove } from './image-move.js';
+import { cropTarget, imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
 import { ACCEPTED_TYPES, prepareFile, uploadImage, waitForImage } from './image-upload.js';
 import { makePdf, pdfErrorMessage, pdfExportView, pdfFailureMessage } from './pdf-export.js';
 import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, changeLayout, defaultImageField, droppedMessage, getField, imageSlotKind,
 	layoutChangeTargets, layoutName, newContent, setField, setImage,
 } from './slide-content.js';
-import { openPlayer } from './player.js';
+import { openPlayer, stepIndex } from './player.js';
 import { isDeadShareLink, shareLinkChoice } from './share-link.js';
 import { POLISH_TEXT, POLISH_WAIT_MS, canPolish, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
 import { slideTree } from './slide-render.js';
@@ -22,6 +23,7 @@ import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
 } from './stock-photos.js';
+import { onSwipe, zoomedIn } from './swipe.js';
 import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, inputScale, onLongPress, openDialog, toast } from './ui.js';
 
 const state = {
@@ -652,6 +654,11 @@ async function openImagePanel({ field = null, create = null, change = null } = {
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
 	});
 	listenForImageDelete(document.querySelector('.image-panel'));
+	// 미리보기의 사진을 끌어 보일 위치를 정한다(image-move.js). 끄는 동안에는 미리보기만 움직이고, 손가락을 모두 뗐을 때 한 번 저장한다.
+	onPhotoMove(document.querySelector('.image-panel'), {
+		current: () => (state.panel ? cropTarget({ slide: panelSlide(), field: state.panel.field, images: state.images }) : null),
+		save: (crop) => changeSlot((slot) => ({ ...slot, crop })),
+	});
 	// 결과를 보던 위치를 기억한다. 패널을 닫았다 열어도, 이 덱의 이미지를 보다 돌아와도 그 자리에서 이어 본다.
 	panelDialog().addEventListener('scroll', (event) => {
 		if (state.stock.open) {
@@ -801,11 +808,8 @@ const panelActions = {
 	// 표시 방식. 전체 보이기로 바꿔도 보일 영역은 남겨서, 채우기로 돌아오면 고른 위치가 그대로다.
 	setFit: (fit) => changeSlot((slot) => ({ ...slot, fit })),
 
-	// 기준점 버튼: 이미지와 칸의 비율로 보일 영역(0~1 비율)을 만들어 저장한다.
-	setAnchor: (anchor) => changeSlot((slot, kind) => {
-		const ratio = imageRatio(imageMap(state.images).get(slot.imageId));
-		return ratio === null ? slot : { ...slot, crop: anchorCrop(anchor, ratio, SLOT_RATIOS[kind]) };
-	}),
+	// [처음 위치로]: 저장된 영역을 지운다. 영역이 없으면 가운데 기준으로 칸을 꽉 채워 그린다(넣었을 때의 모습).
+	resetCrop: () => changeSlot(({ crop, ...slot }) => slot),
 
 	remove: () => {
 		const slide = panelSlide();
@@ -1507,6 +1511,21 @@ root.addEventListener('click', (event) => {
 
 // 전체보기의 썸네일을 길게 누르면(마우스는 오른쪽 버튼) 옮기기·삭제 메뉴를 연다. 옮기는 중의 썸네일은 disabled라 듣지 않는다.
 onLongPress(root, '.thumb[data-slide-id]', (thumb) => openSlideActions(Number(thumb.dataset.slideId)));
+
+// 한 장 편집에서 슬라이드를 가로로 밀면 옆 장으로 간다(swipe.js). 첫 장과 마지막 장에서는 그대로다.
+// 글자를 고치는 중에는 넘기지 않는다. 입력 칸 위에서 움직이는 손가락은 커서를 옮기거나 글자를 고르는 중이다.
+// 화면을 확대해 보는 중에도 넘기지 않는다. 그동안에는 한 손가락이 확대한 화면을 옮긴다(app.css .is-zoomed).
+onSwipe(root, '.stage', {
+	enabled: () => !root.querySelector('.slot-input') && !zoomedIn(),
+	swipe: (direction) => {
+		const index = stepIndex(state.index, direction, state.deck.slides.length);
+		if (index !== state.index) {
+			state.index = index;
+			render();
+		}
+	},
+});
+window.visualViewport?.addEventListener('resize', () => root.classList.toggle('is-zoomed', zoomedIn()));
 
 root.addEventListener('keydown', (event) => {
 	if (event.key === 'Enter' && event.target.matches('.stage__slide [data-field]')) {
