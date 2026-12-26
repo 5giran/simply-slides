@@ -20,15 +20,18 @@ import com.simplyslides.deck.DeckETag;
 import com.simplyslides.image.ImageService.IssuedUpload;
 import com.simplyslides.ratelimit.RateLimitTarget;
 import com.simplyslides.ratelimit.RateLimited;
+import com.simplyslides.urlimport.UrlImageDownloader;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 /**
  * 이미지 API. 업로드는 2단계다: 주소 발급 → (브라우저가 저장소에 바로 PUT) → 완료 알림.
  * Pixabay 사진은 한 번에 가져온다: 사진 ID를 보내면 서버가 내려받는다.
+ * 주소로 가져오기도 한 번이다: 이미지 주소를 보내면 서버가 내려받는다.
  * 처리는 비동기라서, 화면은 완료 알림이나 가져오기 요청 뒤에 이미지 하나의 상태를 주기적으로 조회한다.
  * 이미지 요청 가운데 삭제만 덱 버전을 올린다(If-Match). 올리기와 처리는 덱 버전과 무관하다.
  */
@@ -41,6 +44,10 @@ class ImageController {
 
 	// 사진 ID만 받는다. 주소와 작가 정보는 서버가 Pixabay에서 받는다(요청에 다른 칸을 넣어도 읽지 않는다).
 	record PixabayImportRequest(@NotNull(message = "REQUIRED") @Positive(message = "INVALID") Long photoId) {
+	}
+
+	// 주소 하나만 받는다. 형식(http·https, 기본 포트)은 서비스가 보고, 내부 주소인지는 내려받는 작업이 본다.
+	record UrlImportRequest(@NotBlank(message = "REQUIRED") @Size(max = UrlImageDownloader.MAX_URL_LENGTH, message = "TOO_LONG") String url) {
 	}
 
 	private final ImageService imageService;
@@ -68,6 +75,14 @@ class ImageController {
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	ImageView importFromPixabay(@AuthenticationPrincipal Deck deck, @Valid @RequestBody PixabayImportRequest request) {
 		return imageService.importFromPixabay(deck.getId(), request.photoId());
+	}
+
+	// 이미지 주소를 보내면 서버가 내려받는다. 응답은 완료 알림과 같은 모양이다(상태 PROCESSING). 결과는 상태 조회로 안다.
+	@RateLimited(RateLimitTarget.URL_IMPORT)
+	@PostMapping("/api/deck/images/url")
+	@ResponseStatus(HttpStatus.ACCEPTED)
+	ImageView importFromUrl(@AuthenticationPrincipal Deck deck, @Valid @RequestBody UrlImportRequest request) {
+		return imageService.importFromUrl(deck.getId(), request.url());
 	}
 
 	@GetMapping("/api/deck/images")

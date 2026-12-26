@@ -1,5 +1,6 @@
 package com.simplyslides.image;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -7,11 +8,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
+import com.simplyslides.common.error.Violation;
 import com.simplyslides.deck.DeckVersionUpdater;
 import com.simplyslides.image.ImageStorage.UploadUrl;
 import com.simplyslides.slide.ImageSlot;
@@ -20,14 +24,21 @@ import com.simplyslides.slide.SlideRepository;
 import com.simplyslides.stock.StockDownloadException;
 import com.simplyslides.stock.StockOriginal;
 import com.simplyslides.stock.StockPhotoService;
+import com.simplyslides.urlimport.UrlDownloadException;
+import com.simplyslides.urlimport.UrlImageDownloader;
+import com.simplyslides.urlimport.UrlImportProperties;
+import com.simplyslides.urlimport.UrlImportQueue;
 
 /**
  * 업로드 URL 발급, 완료 알림, Pixabay에서 가져오기, 이미지 조회, 삭제(사용자의 삭제와 예약 정리).
  * 업로드한 파일의 바이트는 이 서버를 거치지 않는다. 브라우저가 presigned URL로 저장소에 바로 올리고, 서버는 올라왔는지만 확인한다.
  * Pixabay 사진만 서버가 내려받는다(처리 스레드에서). 받은 뒤의 처리는 업로드와 같다.
+ * 주소로 가져오는 이미지도 서버가 내려받는다. 이쪽은 URL 가져오기 전용 대기열에서 받고, 다 받은 파일을 처리 대기열로 넘긴다.
  */
 @Service
 public class ImageService {
+
+	private static final Logger log = LoggerFactory.getLogger(ImageService.class);
 
 	// 요청할 때 받는 형식. 실제 내용은 처리할 때 파일 앞부분(매직 바이트)으로 다시 확인한다.
 	static final Set<String> ALLOWED_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
@@ -51,10 +62,20 @@ public class ImageService {
 
 	private final StockPhotoService stockPhotos;
 
+	private final UrlImageDownloader urlImages;
+
+	private final UrlImportQueue urlImports;
+
+	private final UrlImportProperties urlImportProperties;
+
 	ImageService(DeckImageRepository deckImages, SlideRepository slides, DeckVersionUpdater deckVersionUpdater,
 			ImageStorage storage, ImageProcessingQueue queue, MergedImages mergedImages, ImageProperties properties,
-			StockPhotoService stockPhotos) {
+			StockPhotoService stockPhotos, UrlImageDownloader urlImages, UrlImportQueue urlImports,
+			UrlImportProperties urlImportProperties) {
 		this.stockPhotos = stockPhotos;
+		this.urlImages = urlImages;
+		this.urlImports = urlImports;
+		this.urlImportProperties = urlImportProperties;
 		this.deckImages = deckImages;
 		this.slides = slides;
 		this.deckVersionUpdater = deckVersionUpdater;
@@ -141,6 +162,66 @@ public class ImageService {
 			throw new ImageRejectedException(ImageFailureReason.DOWNLOAD_FAILED, failed.getMessage());
 		}
 		storage.putUpload(ImageStorage.uploadKey(imageId), bytes);
+	}
+
+	/**
+	 * 이미지 주소에서 덱으로 가져온다. 요청 스레드는 주소의 형식만 본다(이름을 풀거나 접속하지 않는다).
+	 * 내려받기는 URL 가져오기 대기열의 작업이 하고(fetchFromUrl), 요청은 202로 바로 끝난다.
+	 * 내부 주소인지(BLOCKED_ADDRESS)와 내려받기의 성패(DOWNLOAD_FAILED)는 덱 이미지의 상태로 남는다. 화면은 상태 조회로 안다.
+	 * 형식이 틀린 주소(400), 가득 찬 덱(400), 가득 찬 대기열(503)에는 행이 남지 않는다.
+	 */
+	public ImageView importFromUrl(long deckId, String url) {
+		URI address;
+		try {
+			address = UrlImageDownloader.parse(url);
+		}
+		catch (UrlDownloadException invalid) {
+			throw new ApiException(ErrorCode.VALIDATION_FAILED, "http나 https로 시작하는 이미지 주소만 가져올 수 있습니다.",
+					List.of(new Violation("url", "INVALID")));
+		}
+		requireRoom(deckId);
+		DeckImage image = deckImages.save(DeckImage.fromUrl(deckId, Instant.now()));
+		long imageId = image.getId();
+		if (!urlImports.submit(() -> fetchFromUrl(imageId, address))) {
+			// 대기열이 가득 찼다. 받지 않은 것이므로 방금 만든 행을 지운다. 화면은 잠시 뒤 같은 요청을 다시 보낸다.
+			deckImages.deleteProcessing(imageId);
+			throw new ApiException(ErrorCode.QUEUE_FULL, "이미지 가져오기가 밀려 있습니다. 잠시 뒤 다시 시도해 주세요.",
+					urlImportProperties.retryAfter());
+		}
+		return ImageView.processing(image);
+	}
+
+	/**
+	 * URL 가져오기 대기열의 스레드가 부른다. 내려받은 파일을 브라우저가 올린 파일과 같은 자리에 두고 처리 대기열에 넣는다.
+	 * 그 뒤는 업로드와 같은 길이다(형식 확인, 해시, 변환, 원본 보관).
+	 * 어떻게 끝나든 덱 이미지가 PROCESSING에 남지 않게 한다. 남으면 화면이 끝없이 기다린다.
+	 * 주소는 로그에 호스트까지만 남긴다(예외의 이유에 경로와 쿼리가 없다). 쿼리에 서명이나 토큰이 들어 있을 수 있다.
+	 */
+	private void fetchFromUrl(long imageId, URI address) {
+		String uploadKey = ImageStorage.uploadKey(imageId);
+		try {
+			byte[] file = urlImages.download(address);
+			log.info("이미지 {} 가져옴: {}://{} ({}바이트)", imageId, address.getScheme(), address.getHost(), file.length);
+			storage.putUpload(uploadKey, file);
+			if (!queue.submit(imageId)) {
+				// 받는 동안 처리 대기열이 가득 찼다. 파일의 문제가 아니라서 이유 없이 FAILED로 둔다. 다시 가져오면 된다.
+				log.warn("이미지 {}: 처리 대기열이 가득 차서 가져온 파일을 처리하지 못함", imageId);
+				storage.deleteUpload(uploadKey);
+				deckImages.markFailed(imageId, null, Instant.now());
+			}
+		}
+		catch (UrlDownloadException failed) {
+			ImageFailureReason reason = failed.blockedAddress() ? ImageFailureReason.BLOCKED_ADDRESS
+					: ImageFailureReason.DOWNLOAD_FAILED;
+			log.info("이미지 {} 가져오기 실패: {} ({}://{} {})", imageId, reason, address.getScheme(), address.getHost(),
+					failed.getMessage());
+			deckImages.markFailed(imageId, reason.name(), Instant.now());
+		}
+		catch (RuntimeException failed) {
+			// 저장소 장애처럼 서버 쪽 문제다. 이유 없이 FAILED로 두고 원인은 로그에 남긴다.
+			log.error("이미지 {} 가져오기 실패", imageId, failed);
+			deckImages.markFailed(imageId, null, Instant.now());
+		}
 	}
 
 	public List<ImageView> list(long deckId) {
