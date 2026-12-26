@@ -17,6 +17,7 @@ import {
 } from './slide-content.js';
 import { openPlayer, stepIndex } from './player.js';
 import { isDeadShareLink, shareLinkChoice } from './share-link.js';
+import { POLISH_TEXT, POLISH_WAIT_MS, canPolish, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
 import { slideTree } from './slide-render.js';
 import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
@@ -354,6 +355,48 @@ function applyLayoutChange({ slideId, from, layout, content }) {
 	}
 	saveContent(slide, content, layout);
 	render();
+}
+
+// ── 글 다듬기: 슬라이드 아래의 [글 다듬기](한 문장, 사진+글) ──
+
+// 창의 흐름과 문장은 slide-polish.js에 있다. 여기서는 창을 이 화면의 수정 줄(mutate)에 잇기만 한다.
+// 서버는 저장된 글을 읽으므로, 고치던 글의 저장이 끝난 뒤에 제안을 요청한다.
+async function openPolish() {
+	const { id: slideId } = currentSlide();
+	const suggestion = await openPolishDialog({
+		slide: currentSlide(),
+		request: async () => {
+			await savesSettled();
+			return api.polishSlide(slideId, POLISH_WAIT_MS);
+		},
+		unauthorized: () => {
+			state.status = 'invalid-token';
+			render();
+		},
+	});
+	if (!suggestion) {
+		return;
+	}
+	const steps = polishSteps(state.deck.slides, slideId, suggestion);
+	if (!steps) {
+		toast(POLISH_TEXT.stale);
+		return;
+	}
+	// 받아들인 제안은 평소의 수정 요청으로 저장한다(새 장 추가 → 지금 장 수정). 하나가 실패하면 멈춘다(mutate가 서버 상태로 되돌리고 알린다).
+	for (const step of steps) {
+		const saved = step.kind === 'add'
+			? await mutate((etag) => api.addSlide(etag, step.body), (added) => {
+				state.deck.slides = insertSlide(state.deck.slides, added);
+			})
+			: await mutate((etag) => api.replaceSlide(etag, step.slideId, step.body), (changed) => {
+				state.deck.slides = replaceSlide(state.deck.slides, changed);
+			});
+		if (!saved) {
+			return;
+		}
+	}
+	render();
+	toast(polishDoneMessage(suggestion));
 }
 
 // ── 구성원·목차에 하나 더하기(슬라이드 위의 + 버튼) ──
@@ -1373,6 +1416,7 @@ function stageCaption(slide, index, count) {
 		? [
 			`${index + 1} / ${count}`,
 			button({ icon: 'layout', label: name, title: '레이아웃 바꾸기', 'aria-label': `${name}, 레이아웃 바꾸기`, onclick: openLayoutChange }),
+			canPolish(slide) && button({ icon: 'polish', label: POLISH_TEXT.open, onclick: openPolish }),
 		]
 		: [`${index + 1} / ${count} · ${name}`]);
 }

@@ -30,3 +30,19 @@ python3 perf/draft-load/timeout.py
 
 - compose 프로젝트 이름이나 포트를 바꿔 띄웠으면 `--base`, `--fake`로 알려 준다(앱의 호스트 포트는 `APP_PORT`, 가짜 LLM은 `FAKE_LLM_PORT`, 기본 8090).
 - 측정이 만든 덱은 그 compose의 DB에 남는다. 끝나면 `docker compose ... down -v`로 지운다.
+
+## 글 다듬기와 함께 쓰는 상한 (계획 10번)
+
+[성능 측정 계획](../../docs/perf-plan.md) 10번을 재는 도구. 결과는 [성능 측정 10](../../docs/performance.md)에 있다. 글 다듬기(`POST /api/deck/slides/{slideId}/polish`)는 메모 초안과 동시 실행 자리를 함께 쓴다. 같은 compose와 같은 가짜 LLM으로 잰다.
+
+- 가짜 LLM은 요청이 바라는 출력 형식을 보고 답을 고른다. 글 다듬기면 받은 글의 첫 문장을 돌려준다(새 말을 지어내지 않으므로 서버의 검사를 통과한다). 호출 수와 동시에 처리한 수는 두 기능을 합쳐 센다.
+- `polish_burst.py`는 덱 하나에 한 문장 장 하나를 만들고, 그 장의 다듬기 요청 N개(와 초안 요청 M개)를 한 순간에 보낸다. 덱 조회는 `burst.py`와 같은 방법으로 함께 보낸다.
+- `polish_timeout.py`는 가짜 LLM의 지연과 답을 바꿔 가며 다듬기 요청을 하나씩 보낸다. 1분 30초쯤 걸린다.
+
+```bash
+python3 perf/draft-load/polish_burst.py --polishes 20                  # 다듬기만
+python3 perf/draft-load/polish_burst.py --polishes 10 --drafts 10      # 초안과 섞어서
+python3 perf/draft-load/polish_burst.py --polishes 300
+python3 perf/draft-load/polish_timeout.py
+```
+

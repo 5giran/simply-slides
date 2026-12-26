@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "texts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": {maxTexts},
+      "items": { "type": "string" }
+    }
+  },
+  "required": ["texts"],
+  "additionalProperties": false
+}

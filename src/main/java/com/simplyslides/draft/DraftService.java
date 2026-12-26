@@ -1,7 +1,6 @@
 package com.simplyslides.draft;
 
 import java.time.Duration;
-import java.util.concurrent.Semaphore;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,14 +10,17 @@ import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
 import com.simplyslides.deck.DeckService;
 import com.simplyslides.deck.DeckService.CreatedDeck;
-import com.simplyslides.draft.DraftLlmClient.Completion;
 import com.simplyslides.draft.DraftOutput.Draft;
+import com.simplyslides.llm.LlmClient.Completion;
+import com.simplyslides.llm.LlmProperties;
+import com.simplyslides.llm.LlmSlots;
 
 /**
  * 메모로 덱 초안을 만든다(docs/spec.md "메모로 시작하기"). 외부 LLM 호출을 서비스의 규칙과 상한 안에 두는 곳이다.
  * 요청 하나가 지나는 순서:
  * 1. API 키가 없으면 503(DRAFT_UNAVAILABLE). 아무것도 세지 않는다.
  * 2. 자리(동시 실행 수)를 잡는다. 없으면 기다리지 않고 503(QUEUE_FULL). 아무것도 세지 않는다.
+ *    자리는 LLM을 부르는 다른 기능(글 다듬기)과 함께 쓴다(LlmSlots).
  * 3. 하루 횟수를 센다(IP → 서비스 전체). 여기까지 온 요청만 LLM을 부르므로 센 수가 곧 LLM까지 간 요청 수다.
  * 4. LLM을 부르고 출력을 검사한다. 어겼으면 어긴 곳을 알려 한 번만 다시 부른다. 또 어기면 503(DRAFT_INVALID).
  * 5. 검사를 통과한 초안만 덱과 장으로 저장한다(DeckService.create, 한 트랜잭션).
@@ -37,17 +39,16 @@ public class DraftService {
 
 	private final DeckService deckService;
 
-	private final DraftProperties properties;
+	private final LlmProperties properties;
 
-	// 동시에 LLM을 부르는 요청 수. 기다리는 줄이 없다: 사용자가 화면 앞에서 기다리는 요청이라 줄에 세워 두면 시간 상한만 넘긴다.
-	private final Semaphore slots;
+	private final LlmSlots slots;
 
-	DraftService(DraftLlmClient llm, DraftQuota quota, DeckService deckService, DraftProperties properties) {
+	DraftService(DraftLlmClient llm, DraftQuota quota, DeckService deckService, LlmProperties properties, LlmSlots slots) {
 		this.llm = llm;
 		this.quota = quota;
 		this.deckService = deckService;
 		this.properties = properties;
-		this.slots = new Semaphore(properties.concurrency());
+		this.slots = slots;
 	}
 
 	public CreatedDeck create(String memo, String remoteAddr) {

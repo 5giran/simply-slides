@@ -139,6 +139,12 @@ public class SlideService {
 		return new SlideOrderChange(slideRepository.findOrderByDeckId(deckId), newVersion);
 	}
 
+	/** 이 덱의 슬라이드 하나를 읽는다. 없거나 다른 덱의 것이면 404다. */
+	@Transactional(readOnly = true)
+	public Slide get(long deckId, long slideId) {
+		return find(deckId, slideId);
+	}
+
 	private Slide find(long deckId, long slideId) {
 		return slideRepository.findByIdAndDeckId(slideId, deckId)
 			.orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "슬라이드를 찾을 수 없습니다."));

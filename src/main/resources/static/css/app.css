@@ -896,3 +896,36 @@ button.image-tile {
 	color: var(--text);
 	font-size: 14px;
 }
+
+/* ── 편집: 글 다듬기 ── */
+/* 지금 글과 제안의 글. 줄바꿈까지 글자 그대로 보이고, 긴 글은 이 칸 안에서 스크롤한다(창이 화면보다 길어지지 않게). */
+.polish__text {
+	max-height: 24dvh;
+	overflow-y: auto;
+	padding: var(--space-1) var(--space-2);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--bg);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* 제안의 글은 강조색 테두리로 지금 글과 가른다. */
+.polish__text[data-polish="after"] {
+	border-color: var(--accent);
+}
+
+/* 제안을 받아들일지 고르는 두 버튼. 글자가 길어서 휴대폰 너비에서 나란히 두면 줄이 바뀐다. 위아래로 쌓는다. */
+.polish__choices {
+	flex-direction: column;
+}
+
+/* 만드는 중이라는 말과 안 된 이유. 메모로 시작하기(.memo-draft__status)와 같은 모양이다.
+   요소는 글자가 없을 때도 화면에 있고(읽기 프로그램은 있던 요소의 글자가 바뀔 때 읽는다), 그때는 높이가 없다. */
+.polish__status:not(:empty) {
+	padding: var(--space-1) var(--space-2);
+	border: 1px dashed var(--line);
+	border-radius: var(--radius);
+	color: var(--text);
+	font-size: 14px;
+}
