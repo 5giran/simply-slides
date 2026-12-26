@@ -18,8 +18,11 @@ class ShareController {
 
 	private final DeckReader deckReader;
 
-	ShareController(DeckReader deckReader) {
+	private final DeckUsageRecorder deckUsage;
+
+	ShareController(DeckReader deckReader, DeckUsageRecorder deckUsage) {
 		this.deckReader = deckReader;
+		this.deckUsage = deckUsage;
 	}
 
 	/**
@@ -30,6 +33,9 @@ class ShareController {
 	@GetMapping("/api/p/{shareToken}")
 	@Nullable SharedDeckView get(@PathVariable String shareToken, WebRequest request, HttpServletResponse response) {
 		SharedDeckHead deck = deckReader.findShared(shareToken);
+		// 공유 조회도 이 덱이 "쓰인" 것이다(304로 답해도). 고치지 않고 보기만 하는 덱이 오래된 덱으로 지워지지 않게 한다.
+		// 하루에 한 번만 DB에 쓴다. 그날 이미 기록한 덱이면 아무 문장도 나가지 않아서, 304는 쿼리 1개 그대로다.
+		deckUsage.record(deck.id(), deck.lastUsedAt());
 		// no-cache: 저장해 두되 쓸 때마다 서버에 바뀌었는지 물어보라는 뜻이다(그때 If-None-Match가 온다).
 		// 직접 정하지 않으면 Spring Security가 no-store를 붙여 브라우저가 응답을 저장하지 않고, ETag가 쓰이지 않는다.
 		response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noCache().getHeaderValue());

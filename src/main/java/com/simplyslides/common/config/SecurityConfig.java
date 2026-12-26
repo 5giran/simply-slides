@@ -16,6 +16,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 import com.simplyslides.auth.EditTokenAuthenticationFilter;
 import com.simplyslides.auth.ProblemAuthenticationEntryPoint;
 import com.simplyslides.deck.DeckRepository;
+import com.simplyslides.deck.DeckUsageRecorder;
 
 /**
  * 요청이 컨트롤러에 닿기 전에 지나가는 Security 필터 묶음.
@@ -28,6 +29,7 @@ public class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, DeckRepository deckRepository,
+			DeckUsageRecorder deckUsage,
 			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver,
 			StorageProperties storage, @Value("${app.image.public-base-url}") String imagePublicBaseUrl,
 			@Value("${app.pdf.image-base-url}") String printImageBaseUrl,
@@ -47,7 +49,7 @@ public class SecurityConfig {
 				.anyRequest().permitAll())
 			// 경로 규칙을 검사하는 필터(AuthorizationFilter)보다 먼저 토큰을 읽어 인증 정보를 올려 둔다.
 			// 필터를 빈으로 등록하지 않고 여기서 직접 만든다. 빈으로 두면 Spring Boot가 서블릿 필터로 한 번 더 등록한다.
-			.addFilterBefore(new EditTokenAuthenticationFilter(deckRepository), AuthorizationFilter.class)
+			.addFilterBefore(new EditTokenAuthenticationFilter(deckRepository, deckUsage), AuthorizationFilter.class)
 			// 인증이 없어 막힌 요청의 401 응답을 다른 에러와 같은 모양으로 만든다.
 			.exceptionHandling(handling -> handling
 				.authenticationEntryPoint(new ProblemAuthenticationEntryPoint(handlerExceptionResolver)))

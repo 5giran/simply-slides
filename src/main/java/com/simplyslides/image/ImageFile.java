@@ -85,6 +85,14 @@ public class ImageFile {
 		return id;
 	}
 
+	public String getContentHash() {
+		return contentHash;
+	}
+
+	public String getOriginalKey() {
+		return originalKey;
+	}
+
 	public int getWidth() {
 		return width;
 	}

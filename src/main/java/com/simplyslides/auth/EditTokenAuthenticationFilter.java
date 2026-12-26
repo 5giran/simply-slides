@@ -10,6 +10,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.simplyslides.deck.DeckRepository;
+import com.simplyslides.deck.DeckUsageRecorder;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -31,8 +32,11 @@ public class EditTokenAuthenticationFilter extends OncePerRequestFilter {
 
 	private final DeckRepository deckRepository;
 
-	public EditTokenAuthenticationFilter(DeckRepository deckRepository) {
+	private final DeckUsageRecorder deckUsage;
+
+	public EditTokenAuthenticationFilter(DeckRepository deckRepository, DeckUsageRecorder deckUsage) {
 		this.deckRepository = deckRepository;
+		this.deckUsage = deckUsage;
 	}
 
 	/**
@@ -53,6 +57,8 @@ public class EditTokenAuthenticationFilter extends OncePerRequestFilter {
 		if (header != null && header.startsWith(BEARER)) {
 			String token = header.substring(BEARER.length()).trim();
 			deckRepository.findByEditTokenHash(Tokens.sha256Hex(token)).ifPresent(deck -> {
+				// 편집 토큰으로 온 요청은 모두 이 덱이 "쓰인" 것이다. 하루에 한 번만 DB에 쓴다(DeckUsageRecorder).
+				deckUsage.record(deck.getId(), deck.getLastUsedAt());
 				SecurityContext context = SecurityContextHolder.createEmptyContext();
 				context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(deck, null, List.of()));
 				SecurityContextHolder.setContext(context);
