@@ -39,7 +39,29 @@ java -cp "$(./gradlew -q -I perf/image-size/classpath.init.gradle printRuntimeCl
 - 도구가 만든 품질 80, 가로 1080 파일은 서버가 저장한 `1080.webp`와 바이트 수가 같아야 한다(`measure.py`의 표와 견준다). 다르면 도구와 서버의 변환이 어긋난 것이다.
 - SSIM: Wang 외(2004)의 정의 그대로다. 창은 11x11 가우시안(σ 1.5), 상수는 K1 0.01·K2 0.03. 이미지를 더 줄이지 않고 R·G·B 채널마다 계산해 평균한다. 투명한 곳은 흰 바탕에 올려 견준다. 밝기(Y)만 잰 값도 함께 낸다.
   - 두 파일의 SSIM만 계산할 수도 있다: `... perf/image-size/WebpQuality.java --compare a.png b.png`. 다른 구현의 값과 맞춰 볼 때 쓴다.
-- 변환 시간은 컨테이너가 아니라 이 명령을 돌린 컴퓨터에서 잰 값이다. 표본마다 3번 변환한 중앙값이다.
+- 변환 시간은 컨테이너가 아니라 이 명령을 돌린 컴퓨터에서 잰 값이다. 표본마다 3번 변환한 중앙값이다. 다시 풀기와 SSIM 계산에 든 시간도 함께 낸다(품질 탐색이 한 번 해 볼 때마다 더 드는 일이다).
+- 줄여 읽은 가로가 재려는 크기보다 작은 표본은 그 크기를 건너뛴다. 서버는 이런 경우 늘려서 만든다(약 560만 픽셀을 넘는 팔레트·투명 PNG). 그래서 가로 1920은 서버(33장)보다 3장 적은 30장이 나온다.
+
+### 이미지별 품질 탐색과 견주기 (#20)
+
+품질 탐색은 설정(`app.image.quality-search.enabled`)으로 켠다. 측정할 때는 `compose.quality-search.yaml`을 덮어써서 켜고, 크기별로 고른 품질을 로그에 남긴다.
+
+```bash
+# 탐색이 고를 품질과 용량을 미리 본다: 품질 50~95를 세 크기에서 모두 잰다(오래 걸린다)
+java -cp "$(./gradlew -q -I perf/image-size/classpath.init.gradle printRuntimeClasspath)" \
+  perf/image-size/WebpQuality.java perf/image-size/samples \
+  --qualities 50,55,60,65,70,75,80,85,90,95 --widths 480,1080,1920 --runs 1 --json /tmp/sweep.json
+
+# 고정 품질(탐색 끔)과 탐색을 같은 조건에서 연달아 잰다
+P="docker compose -p simply-slides-perf -f compose.yaml -f perf/image-load/compose.perf.yaml"
+$P up -d --build --wait
+python3 perf/image-size/measure.py perf/image-size/samples > /tmp/fixed.md
+$P -f perf/image-size/compose.quality-search.yaml up -d --force-recreate --wait app
+python3 perf/image-size/measure.py perf/image-size/samples > /tmp/search.md
+$P logs --no-log-prefix app | grep "품질"      # 크기별로 고른 품질
+```
+
+- 큰 이미지 동시 처리(계획 3번의 부하)도 같은 방법으로 견준다: 앱을 탐색을 켠 채로 새로 띄우고 [perf/image-load](../image-load/README.md)의 `load.py`를 돌린다.
 
 ## 2번: 한 장씩 올렸을 때의 용량과 시간
 

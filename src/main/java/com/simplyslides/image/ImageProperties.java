@@ -12,7 +12,8 @@ import org.springframework.util.unit.DataSize;
  * @param maxUploadSize 업로드 파일 크기 상한
  * @param maxImagesPerDeck 덱당 이미지 수 상한
  * @param uploadUrlTtl presigned 업로드 URL이 유효한 시간
- * @param webpQuality 손실 WebP 품질(0~100)
+ * @param webpQuality 손실 WebP 품질(0~100). 품질 탐색을 끄면 모든 이미지에 이 값을 쓴다
+ * @param qualitySearch 이미지마다 품질을 찾는 탐색의 설정
  * @param maxPixels 디코딩 전에 헤더로 검사하는 픽셀 수(가로 x 세로) 상한
  * @param decodeBudget 이미지 한 장을 픽셀로 풀 때 쓰는 메모리의 상한
  * @param mergedIdTtl 같은 덱의 중복 이미지를 합친 뒤 "새 ID → 먼저 있던 ID"를 기억하는 시간
@@ -21,8 +22,20 @@ import org.springframework.util.unit.DataSize;
  */
 @ConfigurationProperties("app.image")
 public record ImageProperties(String publicBaseUrl, DataSize maxUploadSize, int maxImagesPerDeck,
-		Duration uploadUrlTtl, int webpQuality, long maxPixels, DataSize decodeBudget,
+		Duration uploadUrlTtl, int webpQuality, QualitySearch qualitySearch, long maxPixels, DataSize decodeBudget,
 		Duration mergedIdTtl, Processing processing, Cleanup cleanup) {
+
+	/**
+	 * 이미지마다, 크기마다 품질을 낮춰 가며 화질 기준을 넘는 가장 낮은 품질을 찾는다(ImageConverter).
+	 *
+	 * @param enabled 끄면 고정 품질(webpQuality)로 변환한다
+	 * @param minSsim 변환한 결과가 변환 전과 이만큼은 같아야 한다(SSIM, 0~1)
+	 * @param minQuality 해 보는 가장 낮은 품질
+	 * @param maxQuality 해 보는 가장 높은 품질. 이것도 기준을 못 넘으면 이 품질로 저장한다
+	 * @param step 품질 후보 사이의 간격
+	 */
+	public record QualitySearch(boolean enabled, double minSsim, int minQuality, int maxQuality, int step) {
+	}
 
 	/**
 	 * @param concurrency 동시에 처리하는 이미지 수
