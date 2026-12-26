@@ -4,7 +4,9 @@
 
 휴대폰으로 빠르게 직접 만드는 발표자료. 발표를 잘하는 사람의 구성 원칙(한 페이지에 하나의 강조)을 서비스 규칙으로 강제한다.
 
-**[서비스 열기](https://slides.5giran.com)** · **[예시 덱 보기](https://slides.5giran.com/p/MaW4mlDqFFwPIvZcrkcw0800COKKTZfj647P1uhwzuA)**
+시작하는 창구는 둘이다. **직접 만들기**는 빈 덱에서 한 장씩 만들고, **메모로 시작하기**는 써 둔 메모를 붙여 넣어 초안을 받는다. 내용은 사용자가 쓰고 AI는 구성만 한다. 메모를 장으로 나누고, 레이아웃을 고르고, 강조할 곳을 정하고, 문장을 줄인다.
+
+**[서비스 열기](https://slides.5giran.com)** · **[예시 덱 보기](https://slides.5giran.com/p/MaW4mlDqFFwPIvZcrkcw0800COKKTZfj647P1uhwzuA)** · **[메모로 만든 초안 보기](https://slides.5giran.com/p/x-Bn09baM2p6VTi_LHQ-eq335xZPk12xgyp-Hh25Ytc)**
 
 <p>
   <img src="docs/images/overview.png" width="250" alt="전체보기: 예시 덱의 슬라이드 여덟 장">
@@ -12,15 +14,25 @@
   <img src="docs/images/stock.jpg" width="250" alt="무료 소재: Pixabay 검색 결과">
 </p>
 <p>
+  <img src="docs/images/home.png" width="250" alt="홈: 아래에 두 창구, 새 발표자료와 메모로 시작하기">
+  <img src="docs/images/memo.png" width="250" alt="메모로 시작하기: 직접 쓴 메모 세 문장을 붙여 넣는다">
+  <img src="docs/images/memo-draft.png" width="250" alt="초안: 메모의 세 문장이 한 장씩 됐다. 제목은 AI가 골랐고 표지는 서비스가 붙였다">
+</p>
+
+위 세 장은 메모로 시작하기다. 차례로 홈의 두 창구, 붙여 넣은 메모 세 문장, 그 메모로 운영 서버에서 만든 초안이다(고치지 않은 LLM의 출력 그대로다).
+
+<p>
   <img src="docs/images/play.png" width="760" alt="재생: 휴대폰을 가로로 돌리면 슬라이드가 꽉 찬다">
 </p>
 
 ## 무엇이 다른가
 
 - **한 장에 강조는 하나다.** 레이아웃 8종 가운데 하나를 고르면 강조할 칸이 정해진다. 요소를 자유롭게 배치하는 기능은 없다.
-- **규칙은 서버가 지킨다.** 규칙을 어긴 슬라이드는 API가 400과 이유를 돌려준다. 화면의 검사는 안내일 뿐이다.
+- **규칙은 서버가 지킨다.** 규칙을 어긴 슬라이드는 API가 400과 이유를 돌려준다. 화면의 검사는 안내일 뿐이다. AI가 만든 초안도 같은 검사를 통과해야 저장된다.
+- **시작하는 창구가 둘이다.** [새 발표자료]는 빈 덱에서 직접 만들고, [메모로 시작하기]는 써 둔 메모를 붙여 넣어 초안으로 시작한다. 초안은 내려받는 파일이 아니라 덱이다. 열린 뒤에는 다른 덱과 똑같이 휴대폰에서 고치고, 재생하고, 링크로 공유한다.
+- **AI는 내용을 만들지 않고 구성만 한다.** 메모를 장으로 나누고, 레이아웃을 고르고, 강조할 곳을 정하고, 문장을 줄인다. 주제 한 줄로 내용을 써 주는 범용 AI 도구와 달리 문장이 쓴 사람의 메모에서 온다. 다만 서버가 보장하는 것은 모양까지다. 줄인 문장이 메모와 맞는지, 빠진 것이 없는지는 만든 사람이 편집 화면에서 본다. 그래서 초안이라고 부른다([실제 LLM으로 확인한 것과 남은 것](docs/verification.md#메모-초안-실제-llm-74)).
 - **사진은 메시지를 받치는 재료다.** 올린 사진은 서버가 WebP로 줄이고, 무료 소재(Pixabay)를 검색해 바로 넣는다.
-- **로그인이 없다.** 덱을 만들면 편집 링크와 공유 링크가 생긴다. 링크가 곧 권한이고, 서버는 토큰의 해시만 저장한다.
+- **로그인이 없다.** 덱을 만들면 편집 링크와 공유 링크가 생긴다. 링크가 곧 권한이고, 서버는 토큰의 해시만 저장한다. 그래서 다른 기기에서는 공유 링크를 되살리지 않고 편집 링크로 새로 만든다(예전 공유 링크는 끊긴다).
 - **만든 그대로 보여 준다.** 편집, 재생, 공유 보기, PDF가 같은 그리기 모듈 하나를 쓴다.
 
 제품 규칙 전체는 [docs/spec.md](docs/spec.md)에 있다.
@@ -29,16 +41,17 @@
 
 메모리 4GB 서버 한 대에서 돌린다. 비싼 작업마다 상한을 두고, 두기 전과 후를 쟀다. 측정 조건과 전체 수치는 [docs/performance.md](docs/performance.md)에 있다.
 
-| 문제 | 결정 | 결과 | 자세히 |
+| 문제 | 결정 | 결과 | 자&NoBreak;세&NoBreak;히 |
 |---|---|---|---|
 | 큰 사진이 한꺼번에 오면 메모리가 바닥난다 (48MP JPEG 20장 + 압축 폭탄 PNG 1장, 힙 512m) | 디코딩 전에 픽셀 수를 검사한다. 동시 실행 2·대기열 50·타임아웃 30초, 디코딩 메모리 예산 64MB | `OutOfMemoryError` 19\~20건 → 0건. 끝까지 처리된 사진 1\~2장 → 20장. 압축 폭탄은 디코딩 전에 거부 | [측정 3](docs/performance.md#3-큰-이미지-동시-처리-메모리와-안정성) · [결정](docs/decisions/image.md#이미지-처리-상한-안에서만-돈다-9) |
 | 덱 조회의 쿼리 수가 슬라이드 수를 따라 는다 | 이미지를 덱 기준으로 한 번에 읽는다. 테스트가 쿼리 수를 고정한다 | 100장 덱의 공유 조회 112 → 3, 편집 조회 58 → 3 | [측정 4](docs/performance.md#4-덱-조회-쿼리-수-n1) |
 | 바뀌지 않은 덱도 열 때마다 전부 읽는다 | 덱 버전과 이미지의 마지막 변경 시각으로 ETag를 만들고 304로 답한다 | 쿼리 3 → 1, 응답 본문 17,611바이트 → 0바이트 | [측정 5](docs/performance.md#5-공유-조회-etag304) · [결정](docs/decisions/deck.md#공유-조회-etag로-다시-읽기를-줄인다-11) |
 | 외부 API(Pixabay)의 한도가 1분 100회다 | 검색 결과를 Redis에 24시간 둔다. 캐시에 없는 같은 검색이 동시에 오면 한 번만 부른다 | 30명이 2분 동안 검색할 때 호출 2,730 → 70(캐시) → 50(합치기). 같은 검색어 동시 50개의 호출 50 → 1 | [측정 7](docs/performance.md#7-소재-검색-캐시) · [결정](docs/decisions/stock.md#무료-소재-검색-같은-검색이-몰리면-pixabay는-한-번만-부른다-18) |
 | PDF 렌더링(헤드리스 크롬)이 가장 비싸다 | Gotenberg를 다른 컨테이너에 두고 메모리 상한 1g를 건다. 동시 렌더링 1, 대기 5, 넘치면 503 | 동시 3개면 메모리가 927MiB(상한의 90%), 1개면 441\~459MiB. 만드는 동안 덱 조회 p95는 14\~16ms(쉬는 동안 17ms) | [측정 8](docs/performance.md#8-pdf-생성) · [결정](docs/decisions/pdf.md#pdf-내보내기-가장-비싼-작업을-격리하고-상한을-둔다-14) |
+| 외부 LLM은 느리고, 부를 때마다 돈이 들고, 답을 기다리는 요청이 스레드를 쥔다 | 동시에 LLM을 부르는 요청은 2개, 넘으면 줄을 세우지 않고 503. 요청 하나에 20초·호출 2번까지, 하루 IP당 5번·전체 200번 | 초안 요청 300개가 한꺼번에 올 때(가짜 LLM이 10초 뒤에 답함) LLM 호출 300 → 2, 1초 넘게 걸린 덱 조회 4번 → 0번. 실제 LLM은 14번 모두 첫 호출에 검증을 통과했고 1.7\~8.8초에 답했다 | [측정 9](docs/performance.md#9-메모-초안-llm-호출의-상한) · [결정](docs/decisions/draft.md#호출에-건-상한) |
 | 두 탭이 같은 덱을 고치면 나중 저장이 앞의 저장을 덮는다 | 덱 버전 하나를 조건부 UPDATE로 올린다(`If-Match`, 다르면 412) | 같은 버전의 순서 변경 둘을 동시에 보내기를 20번 되풀이해 매번 200 하나와 412 하나 | [결정](docs/decisions/deck.md#동시-수정-덱-버전-하나를-조건부-update로-올린다-7) |
 
-이 밖의 결정(토큰, 순서 변경, 중복 사진, 요청 횟수 제한, 보안 헤더, 배포와 백업)은 [docs/decisions/](docs/decisions)에 주제별로 있다. 결정마다 고른 이유와 감수한 단점을 적었다.
+이 밖의 결정(토큰, 순서 변경, 중복 사진, LLM 출력 검증과 실패 코드, 요청 횟수 제한, 보안 헤더, 배포와 백업)은 [docs/decisions/](docs/decisions)에 주제별로 있다. 결정마다 고른 이유와 감수한 단점을 적었다.
 
 ## 구조
 
@@ -54,6 +67,7 @@ flowchart LR
     end
     APP --> R2[("Cloudflare R2<br>이미지 · PDF · 백업")]
     APP --> PX["Pixabay API"]
+    APP --> LLM["OpenAI API<br>메모 초안"]
     U -. "사진은 R2에 직접 올린다" .-> R2
     GH["GitHub Actions"] --> GHCR["GHCR 이미지"]
     GHCR -. "서버가 1분마다 확인해 받아 간다" .-> S
@@ -62,7 +76,7 @@ flowchart LR
 - 컨테이너마다 메모리 상한이 있다(app 1g, Gotenberg 1g, MySQL 768m, Redis 128m, Nginx 64m). 크롬이 상한을 넘겨도 API 서버와 DB는 계속 응답한다.
 - 사진 파일은 API 서버를 거치지 않는다. 브라우저가 업로드용 주소(presigned URL)를 받아 저장소에 직접 올린다.
 - `main`에 머지되면 GitHub Actions가 테스트한 jar로 이미지를 만들어 올리고, 서버가 받아 간다. 헬스체크에 실패하면 직전 커밋으로 되돌린다.
-- 매일 04:00에 MySQL을 덤프해 R2에 올린다. 30일 보관한다.
+- 매일 04:00에 MySQL을 덤프해 R2에 올린다. 30일 보관한다. 이 백업을 새 서버에 되살려 봤다. 인스턴스를 만들기 시작해 앱이 뜰 때까지 8분 52초였다(DNS 전환 제외, [복구 연습 기록](docs/operations.md#백업과-복구)).
 
 운영 방법은 [docs/operations.md](docs/operations.md), 겪은 문제는 [docs/troubleshooting.md](docs/troubleshooting.md)에 있다.
 
@@ -73,8 +87,9 @@ flowchart LR
 | 백엔드 | Java 25, Spring Boot 4.2, Spring Data JPA, Spring Security, Flyway |
 | 저장 | MySQL 8.4, Redis, Cloudflare R2(로컬과 테스트는 MinIO) |
 | PDF | Gotenberg(헤드리스 크롬) |
+| LLM | Spring AI 2.1(OpenAI). 모델 ID는 설정값이고 기본값은 `gpt-6-luna` |
 | 화면 | 프레임워크 없이 HTML + CSS + JS(ES 모듈). 빌드 단계 없음 |
-| 테스트 | JUnit + Testcontainers(MySQL, Redis, MinIO, Gotenberg), 화면의 순수 함수는 `node --test` |
+| 테스트 | JUnit + Testcontainers(MySQL, Redis, MinIO, Gotenberg), 외부 API(Pixabay, OpenAI)는 가짜 HTTP 서버, 화면의 순수 함수는 `node --test` |
 | 운영 | Docker compose, GitHub Actions, GHCR, Nginx, Cloudflare, AWS Lightsail, Actuator |
 
 버전과 함께 빌드되는지 확인한 방법은 [docs/stack.md](docs/stack.md)에 있다.
@@ -102,6 +117,8 @@ docker compose down             # 데이터(volume)는 남는다. 지우려면 d
 이미지 저장소는 로컬에서 MinIO다. 브라우저가 MinIO에 파일을 직접 올리므로 MinIO 포트(9000)를 이 컴퓨터에서만 접속되게 연다(`127.0.0.1`). 버킷은 앱이 시작할 때 만든다(`STORAGE_CREATE_BUCKETS=true`, 로컬 전용).
 
 `.env`의 MySQL 비밀번호는 volume을 처음 만들 때만 적용된다. 나중에 바꾸려면 `docker compose down -v`로 volume을 지우고 다시 띄운다.
+
+외부 API 키(`PIXABAY_API_KEY`, `OPENAI_API_KEY`)는 비워 둬도 앱이 뜬다. 무료 소재와 메모로 시작하기만 지금은 쓸 수 없다고 답하고, 나머지 기능은 그대로다.
 
 ## 문서
 

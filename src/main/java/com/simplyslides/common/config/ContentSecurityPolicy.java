@@ -20,8 +20,13 @@ final class ContentSecurityPolicy {
 	 * @param imageBaseUrls 화면이 이미지를 받는 주소들(공개 이미지 주소, PDF 인쇄 화면용 주소)
 	 * @param stockPreviewOrigins 무료 소재 검색 결과의 미리보기가 오는 곳(Pixabay). 고른 사진은 우리 저장소에서 온다
 	 * @param uploadEndpoint 브라우저가 파일을 올리는 저장소 주소(presigned PUT)
+	 * @param printImageBaseUrl PDF 인쇄 화면이 이미지를 받는 주소. 인쇄 화면은 사진을 fetch로 읽어 JPEG으로 바꾼다(js/print-photos.js)
 	 */
-	static String build(Collection<String> imageBaseUrls, Collection<String> stockPreviewOrigins, URI uploadEndpoint) {
+	static String build(Collection<String> imageBaseUrls, Collection<String> stockPreviewOrigins, URI uploadEndpoint,
+			String printImageBaseUrl) {
+		Set<String> fetchOrigins = new LinkedHashSet<>();
+		fetchOrigins.add(origin(uploadEndpoint));
+		fetchOrigins.add(origin(URI.create(printImageBaseUrl)));
 		Set<String> imageOrigins = new LinkedHashSet<>();
 		imageBaseUrls.forEach(url -> imageOrigins.add(origin(URI.create(url))));
 		stockPreviewOrigins.forEach(url -> imageOrigins.add(origin(URI.create(url))));
@@ -36,8 +41,9 @@ final class ContentSecurityPolicy {
 				// 무료 소재 검색 결과의 미리보기(Pixabay). 미리보기만 Pixabay에서 바로 받고, fetch(connect-src)는 열지 않는다.
 				"img-src 'self' blob: " + String.join(" ", imageOrigins),
 				"font-src 'self'",
-				// fetch로 부를 수 있는 곳: 우리 API와, 사진을 올리는 저장소.
-				"connect-src 'self' " + origin(uploadEndpoint),
+				// fetch로 부를 수 있는 곳: 우리 API, 사진을 올리는 저장소, PDF 인쇄 화면이 사진을 읽는 이미지 주소.
+				// 이미지 주소는 img-src에 이미 열려 있다. fetch로 읽은 내용을 스크립트가 볼 수 있는지는 그 주소의 CORS가 따로 정한다.
+				"connect-src 'self' " + String.join(" ", fetchOrigins),
 				// 플러그인, <base> 바꿔치기, 다른 사이트의 틀(iframe) 안에 넣기, 다른 곳으로 보내는 폼을 막는다.
 				"object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'");
 	}

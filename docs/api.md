@@ -32,6 +32,7 @@
 - 넘으면 429와 `Retry-After`. 값은 이번 구간(1분)이 끝날 때까지 남은 초다.
 - 거절된 요청(400, 409 등)도 한 번으로 센다. 편집 토큰이 틀린 요청(401)은 세지 않는다.
 - IPv6는 앞 64비트가 같은 주소를 한 IP로 센다.
+- URL로 가져오기(`POST /api/deck/images/url`)도 대상이다. IP 하나에 1분 10번.
 - 메모 초안(`POST /api/decks/draft`)은 이 1분 구간이 아니라 하루 횟수로 센다. 하루는 한국 시간 자정에 바뀐다.
   - IP 하나에 하루 5번. 넘으면 429 `RATE_LIMITED`.
   - 서비스 전체 하루 200번. 넘으면 503 `DRAFT_DAILY_LIMIT`.
@@ -93,7 +94,7 @@
 | POST | `/api/deck/images/uploads` | 파일 형식, 크기 | 201. 덱 이미지 ID, presigned 업로드 URL, 만료 시각 | 상태 UPLOADING. 형식·크기·덱당 이미지 수 검사. 횟수 제한 |
 | POST | `/api/deck/images/{imageId}/complete` | — | 202. 상태 PROCESSING | 업로드 완료 알림. 대기열이 차면 503. 업로드 URL의 유효 시간이 지나고 10분이 더 지나도록 알림이 없으면 서버가 덱 이미지를 지우고, 그 뒤의 알림은 404 |
 | POST | `/api/deck/images/pixabay` | `{ "photoId": 113735 }` | 202. 덱 이미지 ID, 상태 PROCESSING, 출처 `PIXABAY`, 작가 이름·작가 링크·사진 페이지 링크 | 서버가 사진 ID로 주소와 작가 정보를 받아 Pixabay 이미지 서버에서 내려받는다. 덱당 이미지 수 검사. 횟수 제한. 대기열이 차면 503 |
-| POST | `/api/deck/images/url` | 이미지 주소 | 202. 덱 이미지 ID, 상태 PROCESSING | 확장 기능. SSRF 검사 |
+| POST | `/api/deck/images/url` | `{ "url": "https://example.com/photo.jpg" }` 주소 2,000자까지 | 202. 덱 이미지 ID, 상태 PROCESSING, 출처 `URL` | 확장 기능. 서버가 주소에서 내려받는다. 주소 형식·덱당 이미지 수 검사. 횟수 제한. URL 가져오기 대기열이 차면 503. 내부 주소 검사(SSRF)와 내려받기 결과는 상태 조회로 안다 |
 | GET | `/api/deck/images` | — | 200. 이 덱의 이미지 목록(상태, 크기별 주소, 가로세로, 대표 색, 출처) | "이미 쓴 이미지" 목록 |
 | GET | `/api/deck/images/{imageId}` | — | 200. 이미지 하나의 상태 | 처리 완료를 기다릴 때 주기적으로 조회 |
 | DELETE | `/api/deck/images/{imageId}` | — | 204 | If-Match. 슬라이드가 쓰는 이미지와 처리 중인 이미지는 409. 이미지 파일과 스토리지 파일은 남는다 |
@@ -110,6 +111,24 @@
   - 처리 중(PROCESSING)인 이미지는 지우지 않는다(409 `IMAGES_PROCESSING`). 끝난 뒤(READY·FAILED)나 올리기 전(UPLOADING)에만 지운다.
   - 왜 If-Match인가: "쓰이는지 검사 → 삭제" 사이에 그 이미지를 넣는 슬라이드 저장이 끼어들 수 있다. 삭제와 슬라이드 저장이 같은 덱 버전 UPDATE를 먼저 하면 둘이 덱 행에서 줄을 서고, 늦은 쪽은 412를 받는다.
   - 덱 이미지 행만 지운다. 이미지 파일 행과 스토리지 파일은 다른 덱이 함께 쓸 수 있어서 남긴다([erd.md](erd.md)).
+
+- URL로 가져오기(`POST /api/deck/images/url`)
+  - 요청은 주소의 형식만 본다: `http`·`https`, 기본 포트(80, 443), `user@host` 꼴이 아님, 2,000자 이하. 틀리면 400 `VALIDATION_FAILED`이고(`violations`에 `url`) 덱 이미지가 생기지 않는다.
+  - 내부 주소인지와 내려받기의 성패는 요청이 끝난 뒤에 정해진다. 202를 받은 뒤 `GET /api/deck/images/{imageId}`로 안다.
+    - 왜: 이름을 IP로 풀고 내려받는 일은 느릴 수 있는 바깥 호출이다. 요청 스레드에서 하지 않는다.
+  - 응답에 가져온 주소는 없다. 서버도 저장하지 않는다.
+  - 실패하는 경우와 덱 이미지
+
+    | 언제 | 응답 | 덱 이미지 |
+    |---|---|---|
+    | 주소의 형식이 틀림 | 400 `VALIDATION_FAILED` | 생기지 않는다 |
+    | 덱당 이미지 수 상한 | 400 `DECK_LIMIT_EXCEEDED` | 생기지 않는다 |
+    | URL 가져오기 대기열(동시 실행 2, 대기 10)이 가득 참 | 503 `QUEUE_FULL`, `Retry-After` | 생기지 않는다 |
+    | 같은 IP가 1분에 10번을 넘김 | 429 `RATE_LIMITED`, `Retry-After` | 생기지 않는다 |
+    | 이름을 푼 IP가 공개 인터넷 주소가 아님(리다이렉트로 옮겨 간 주소 포함) | 202 뒤에 상태 조회로 안다 | FAILED, 이유 `BLOCKED_ADDRESS` |
+    | 내려받기 실패(이름을 풀지 못함, 연결·읽기 시간 초과, 20MB 초과, 리다이렉트 3번 초과, 리다이렉트한 주소의 형식이 틀림, 200이 아닌 응답) | 202 뒤에 상태 조회로 안다 | FAILED, 이유 `DOWNLOAD_FAILED` |
+    | 받은 파일이 이미지가 아니거나 너무 큼 | 202 뒤에 상태 조회로 안다 | FAILED, 이유는 업로드와 같다(`UNSUPPORTED_FORMAT`, `PIXEL_LIMIT_EXCEEDED`, `DECODE_FAILED`) |
+    | 다 받았는데 이미지 처리 대기열이 가득 참, 서버 쪽 장애 | 202 뒤에 상태 조회로 안다 | FAILED, 이유 없음. 다시 가져오면 된다 |
 
 ### 무료 소재 검색
 
@@ -188,13 +207,13 @@
 
 | 메서드 | 경로 | 요청 | 응답 | 비고 |
 |---|---|---|---|---|
-| GET | `/api/print` | `Authorization: Bearer {renderToken}` | 200. 공유 조회와 같은 내용(이미지는 1080 크기) | 렌더링 토큰은 PDF 작업이 만들고 Redis에 짧게 보관하며, 한 번 쓰면 사라진다. 쿼리 수 고정 |
+| GET | `/api/print` | `Authorization: Bearer {renderToken}` | 200. 공유 조회와 같은 내용(이미지는 1920 이하의 크기별 주소) | 렌더링 토큰은 PDF 작업이 만들고 Redis에 짧게 보관하며, 한 번 쓰면 사라진다. 쿼리 수 고정 |
 
 - 왜: 공유 토큰은 해시만 저장해서 서버가 공유 주소를 다시 만들 수 없다. 렌더링 전용 토큰을 따로 발급하면 PDF 작업 하나에만 유효한 권한을 줄 수 있다.
 - 렌더링 토큰은 렌더링을 시작할 때 만든다(요청을 받을 때가 아니다). Redis에는 토큰의 해시를 키로 두고, 값에 작업 ID와 덱 버전을 묶는다.
   - 왜: 작업은 대기열에서 몇 분을 기다릴 수 있다. 요청을 받을 때 만들면 2분 유효 시간이 렌더링 전에 끝난다.
 - 토큰이 없거나, 이미 썼거나, 만료됐으면 401 `INVALID_TOKEN`. 토큰에 묶인 덱 버전이 지금 덱 버전과 다르면 내용을 주지 않고 412 `VERSION_CONFLICT`이며, 그 작업은 FAILED(`DECK_CHANGED`)가 된다.
-- 이미지 주소는 크기 하나(1080 이하에서 가장 큰 것)만 내려간다.
+- 이미지 주소는 1920 이하의 크기별로 내려간다. 어느 크기를 쓸지는 인쇄 화면이 사진이 그려지는 폭을 보고 고른다.
 
 ### 화면 경로 (정적 페이지)
 
@@ -253,7 +272,7 @@
 | `UNSUPPORTED_FORMAT` | 실제 파일 형식(매직 바이트)이 허용 형식이 아님 |
 | `DECODE_FAILED` | 손상된 파일 |
 | `DOWNLOAD_FAILED` | Pixabay나 URL에서 내려받기 실패, 시간 초과, 크기 초과, 허용하지 않는 주소(Pixabay) |
-| `BLOCKED_ADDRESS` | URL 가져오기에서 내부·사설 주소로 판명(확장) |
+| `BLOCKED_ADDRESS` | URL 가져오기에서 이름을 푼 IP가 공개 인터넷 주소가 아님(사설·루프백·링크로컬·메타데이터 등). 리다이렉트로 옮겨 간 주소도 같다 |
 | `PROCESSING_TIMEOUT` | 처리 시간 초과 |
 
 ### PDF 실패 이유 (HTTP 에러가 아니라 PDF 작업 상태 FAILED의 이유)

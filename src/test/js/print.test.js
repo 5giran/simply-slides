@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { printView } from '../../main/resources/static/js/print.js';
 import { byClass, deepFreeze, elements, texts } from './support.js';
 
-// 인쇄용 조회(GET /api/print)의 응답 모양. 이미지 주소는 크기 하나(1080)만 온다.
+// 인쇄용 조회(GET /api/print)의 응답 모양. 이미지 주소는 크기별로 온다(1920 이하).
 const deck = deepFreeze({
 	title: '분기 보고',
 	slides: [
@@ -13,7 +13,7 @@ const deck = deepFreeze({
 		{ id: 4, position: 2, layout: 'STATEMENT', content: { text: '한 장에 하나의 강조' } },
 		{ id: 2, position: 3, layout: 'BACK_COVER', content: { message: '감사합니다' } },
 	],
-	images: [{ id: 7, status: 'READY', width: 1920, height: 1080, dominantColor: '#336699', variants: [{ width: 1080, url: 'https://img.example.com/abc/1080.webp' }] }],
+	images: [{ id: 7, status: 'READY', width: 1920, height: 1080, dominantColor: '#336699', variants: [{ width: 480, url: 'https://img.example.com/abc/480.webp' }, { width: 1920, url: 'https://img.example.com/abc/1920.webp' }] }],
 });
 
 test('슬라이드 한 장이 한 쪽이고, 순서는 받은 그대로다', () => {
@@ -26,13 +26,17 @@ test('슬라이드 한 장이 한 쪽이고, 순서는 받은 그대로다', () 
 	pages.forEach((page) => assert.equal(byClass(page, 'slide').length, 1));
 });
 
-test('이미지는 미리 다 받는다(지연 로딩 없음). 주소는 서버가 준 1080 크기 하나다', () => {
+test('사진 <img>에는 주소가 없다. 화면에 붙는 순간 브라우저가 WebP를 받지 않게, 크기별 주소는 data-photo에 떼어 둔다', () => {
 	const images = elements(printView(deck)).filter((node) => node.tag === 'img');
 
 	assert.equal(images.length, 1);
 	assert.equal(images[0].attrs.loading, null);
-	assert.equal(images[0].attrs.src, 'https://img.example.com/abc/1080.webp');
-	assert.equal(images[0].attrs.srcset, 'https://img.example.com/abc/1080.webp 1080w');
+	assert.equal('src' in images[0].attrs, false);
+	assert.equal('srcset' in images[0].attrs, false);
+	assert.equal('sizes' in images[0].attrs, false);
+	assert.equal(images[0].attrs['data-photo'], 'https://img.example.com/abc/480.webp 480w, https://img.example.com/abc/1920.webp 1920w');
+	// 자리와 대표 색은 그대로다.
+	assert.equal(images[0].attrs.cssVars['--image-color'], '#336699');
 });
 
 test('편집용 표시(자리 안내, 추가 버튼, 누를 수 있는 칸)는 그리지 않는다', () => {
