@@ -50,4 +50,3 @@
 | 문서 | 내용 |
 |---|---|
 | [CLAUDE.md](../CLAUDE.md) | 작업 규칙 |
-| [ai-workflow.md](ai-workflow.md) | AI 코딩 도구에 맡긴 것과 직접 판단한 것 |
