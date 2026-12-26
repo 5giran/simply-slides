@@ -1,0 +1,10 @@
+// 측정 도구(WebpQuality.java)를 앱과 같은 라이브러리로 돌리려고, 앱의 실행 클래스패스(jar 목록)를 출력하는 작업을 더한다.
+// build.gradle.kts를 고치지 않으려고 init 스크립트로 둔다: ./gradlew -q -I perf/image-size/classpath.init.gradle printRuntimeClasspath
+allprojects {
+    plugins.withId('java') {
+        tasks.register('printRuntimeClasspath') {
+            def classpath = project.sourceSets.main.runtimeClasspath
+            doLast { println classpath.files.findAll { it.name.endsWith('.jar') }.join(File.pathSeparator) }
+        }
+    }
+}

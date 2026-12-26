@@ -346,6 +346,15 @@ p {
 	gap: var(--space-1);
 	min-height: calc(100dvh - var(--topbar-height) - var(--bottombar-height) - var(--space-2) - env(safe-area-inset-bottom));
 	padding-bottom: var(--space-2);
+	/* 가로로 미는 손가락은 옆 장으로 넘기는 데 쓴다(js/swipe.js). 브라우저에는 세로 스크롤과 두 손가락 확대만 남긴다.
+	   이 줄이 없으면 브라우저가 가로 움직임도 자기 동작으로 가져가서(pointercancel) 손가락을 뗀 자리를 알 수 없다. */
+	touch-action: pan-y pinch-zoom;
+}
+
+/* 화면을 확대해 보는 중(js/edit.js가 붙인다)에는 넘기지 않으므로 모든 움직임을 브라우저에 준다.
+   그래야 한 손가락으로 확대한 화면을 좌우로도 옮길 수 있다. */
+.is-zoomed .stage {
+	touch-action: auto;
 }
 
 /* 세로 화면에서는 폭에 꽉 차고, 가로로 넓은 화면에서는 높이에 맞춰 줄인다. */
@@ -478,6 +487,19 @@ p {
 	border-radius: var(--radius);
 	overflow: hidden;
 	pointer-events: none;
+}
+
+/* 사진을 끌어 보일 위치를 정하는 미리보기(js/image-move.js).
+   - touch-action: none: 이 위에서 움직이는 손가락은 사진을 옮기는 데만 쓴다. 없으면 브라우저가 판을 스크롤하거나
+     화면을 확대하면서 동작을 가져간다(pointercancel). 판은 미리보기 밖을 밀어 스크롤한다.
+   - user-select, touch-callout: 길게 누를 때 글자 고르기나 사진 메뉴가 뜨지 않게 한다. */
+.image-panel__preview--movable {
+	pointer-events: auto;
+	touch-action: none;
+	cursor: grab;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
 }
 
 /* 같은 종류의 버튼을 한 줄에 같은 폭으로 */
@@ -891,6 +913,39 @@ button.image-tile {
    요소는 글자가 없을 때도 화면에 있고(읽기 프로그램은 있던 요소의 글자가 바뀔 때 읽는다), 그때는 높이가 없다. */
 .memo-draft__status:not(:empty) {
 	margin-top: var(--space-1);
+	padding: var(--space-1) var(--space-2);
+	border: 1px dashed var(--line);
+	border-radius: var(--radius);
+	color: var(--text);
+	font-size: 14px;
+}
+
+/* ── 편집: 글 다듬기 ── */
+/* 지금 글과 제안의 글. 줄바꿈까지 글자 그대로 보이고, 긴 글은 이 칸 안에서 스크롤한다(창이 화면보다 길어지지 않게). */
+.polish__text {
+	max-height: 24dvh;
+	overflow-y: auto;
+	padding: var(--space-1) var(--space-2);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--bg);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* 제안의 글은 강조색 테두리로 지금 글과 가른다. */
+.polish__text[data-polish="after"] {
+	border-color: var(--accent);
+}
+
+/* 제안을 받아들일지 고르는 두 버튼. 글자가 길어서 휴대폰 너비에서 나란히 두면 줄이 바뀐다. 위아래로 쌓는다. */
+.polish__choices {
+	flex-direction: column;
+}
+
+/* 만드는 중이라는 말과 안 된 이유. 메모로 시작하기(.memo-draft__status)와 같은 모양이다.
+   요소는 글자가 없을 때도 화면에 있고(읽기 프로그램은 있던 요소의 글자가 바뀔 때 읽는다), 그때는 높이가 없다. */
+.polish__status:not(:empty) {
 	padding: var(--space-1) var(--space-2);
 	border: 1px dashed var(--line);
 	border-radius: var(--radius);

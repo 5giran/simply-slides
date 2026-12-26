@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>직접 만드는 표본 (perf/image-size/README.md)</title>
+<!--
+  스크린샷·표·그래프 표본 8장의 원본 화면. 주소 끝의 #이름이 그릴 화면을 고른다(make_screens.sh가 하나씩 찍는다).
+  한글의 작은 글자, 1px 색 선, 어두운 바탕처럼 받아 온 표본에 없는 것을 채운다.
+  숫자는 고정된 씨앗의 난수라서 몇 번을 그려도 같다. 글자는 서비스가 쓰는 Pretendard로 그린다.
+-->
+<style>
+@font-face {
+	font-family: 'Pretendard';
+	src: url('../../src/main/resources/static/fonts/PretendardVariable.woff2') format('woff2');
+	font-weight: 100 900;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: 'Pretendard', sans-serif; color: #1a1a1a; background: #fff; overflow: hidden; -webkit-font-smoothing: antialiased; }
+.mono { font-family: ui-monospace, Menlo, monospace; }
+
+/* 표 */
+.table { padding: 20px 24px; }
+.table h1 { font-size: 16px; margin: 0 0 4px; }
+.table p { font-size: 11px; color: #666; margin: 0 0 10px; }
+.table table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.table th { background: #1f3a5f; color: #fff; font-weight: 600; padding: 4px 8px; border: 1px solid #1f3a5f; text-align: right; }
+.table th:first-child, .table td:first-child { text-align: left; }
+.table td { padding: 3px 8px; border: 1px solid #d9dde3; text-align: right; font-variant-numeric: tabular-nums; }
+.table tr:nth-child(even) td { background: #f5f7fa; }
+.up { color: #c62828; } .down { color: #1565c0; }
+.tag { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; color: #fff; }
+
+/* 꺾은선 그래프 */
+.lines { padding: 16px 20px; }
+.lines h1 { font-size: 15px; margin: 0 0 2px; }
+.lines p { font-size: 11px; color: #666; margin: 0 0 6px; }
+svg text { font-family: 'Pretendard', sans-serif; }
+
+/* 어두운 대시보드 */
+.dashboard { background: #111418; color: #d5d9e0; height: 100%; padding: 10px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 44px 1fr 1fr; gap: 8px; }
+.dashboard header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; font-size: 13px; padding: 0 6px; border-bottom: 1px solid #2a2f37; }
+.dashboard header b { font-size: 15px; color: #fff; }
+.dashboard header span { color: #8b93a1; font-size: 11px; }
+.panel { background: #181b20; border: 1px solid #2a2f37; border-radius: 3px; padding: 6px 8px; display: flex; flex-direction: column; min-height: 0; }
+.panel h2 { font-size: 11px; font-weight: 500; margin: 0 0 2px; color: #c7ccd4; display: flex; justify-content: space-between; }
+.panel h2 em { font-style: normal; color: #73bf69; }
+.panel svg { flex: 1; min-height: 0; width: 100%; }
+
+/* 휴대폰: 대화 */
+/* 폭을 고정한다. 데스크톱 Chrome은 창을 500px쯤보다 좁게 만들지 못해서, 창 폭에 맡기면 390px보다 넓게 그려진다. */
+.phone { width: 390px; height: 844px; display: flex; flex-direction: column; background: #b2c7d9; font-size: 15px; }
+.phone .bar { height: 47px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 28px 8px; font-size: 15px; font-weight: 600; }
+.phone .title { height: 44px; display: flex; align-items: center; padding: 0 16px; font-size: 17px; font-weight: 600; gap: 8px; }
+.phone .title small { font-weight: 400; color: #556; font-size: 13px; }
+.chat { flex: 1; padding: 6px 12px; display: flex; flex-direction: column; gap: 7px; overflow: hidden; }
+.msg { display: flex; gap: 6px; align-items: flex-end; max-width: 82%; }
+.msg.me { align-self: flex-end; flex-direction: row-reverse; }
+.msg .who { font-size: 12px; color: #333; margin-bottom: 2px; }
+.msg .bubble { background: #fff; border-radius: 12px; padding: 7px 10px; line-height: 1.35; }
+.msg.me .bubble { background: #fee500; }
+.msg time { font-size: 10px; color: #556; white-space: nowrap; }
+.avatar { width: 34px; height: 34px; border-radius: 13px; flex: none; align-self: flex-start; }
+.input { height: 84px; background: #fff; padding: 8px 12px; display: flex; gap: 8px; align-items: flex-start; }
+.input div { flex: 1; height: 36px; border-radius: 18px; background: #f2f2f2; }
+
+/* 휴대폰: 목록 */
+.list { background: #f2f2f7; }
+.list .group { background: #fff; margin: 0 16px 18px; border-radius: 10px; }
+.list .cap { font-size: 12px; color: #6d6d72; margin: 0 32px 6px; }
+.item { display: flex; align-items: center; gap: 12px; padding: 0 14px; height: 44px; border-bottom: 0.5px solid #c6c6c8; font-size: 16px; }
+.item:last-child { border-bottom: 0; }
+.item i { width: 28px; height: 28px; border-radius: 7px; flex: none; }
+.item span { flex: 1; }
+.item small { color: #8e8e93; font-size: 15px; }
+.toggle { width: 50px; height: 30px; border-radius: 15px; background: #34c759; position: relative; }
+.toggle.off { background: #e9e9ea; }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 22px; width: 26px; height: 26px; border-radius: 13px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.toggle.off::after { left: 2px; }
+.list h1 { font-size: 32px; margin: 4px 16px 12px; }
+
+/* 코드 */
+.code { background: #1e1e1e; color: #d4d4d4; height: 100%; display: grid; grid-template-columns: 220px 1fr; grid-template-rows: 32px 1fr 22px; font-size: 13px; }
+.code .tabs { grid-column: 1 / -1; background: #252526; display: flex; align-items: center; font-size: 12px; }
+.code .tabs span { padding: 0 14px; height: 32px; line-height: 32px; border-right: 1px solid #1e1e1e; color: #969696; }
+.code .tabs span.on { background: #1e1e1e; color: #fff; border-top: 1px solid #007acc; }
+.code .tree { background: #252526; padding: 8px 0; font-size: 12px; line-height: 21px; color: #ccc; }
+.code .tree div { padding-left: 20px; }
+.code .tree .d { padding-left: 10px; color: #e2c08d; }
+.code pre { margin: 0; padding: 6px 0; line-height: 19px; overflow: hidden; }
+.code pre .n { display: inline-block; width: 46px; text-align: right; color: #858585; margin-right: 16px; }
+.code .status { grid-column: 1 / -1; background: #007acc; color: #fff; font-size: 11px; display: flex; align-items: center; gap: 16px; padding: 0 10px; }
+.k { color: #569cd6; } .t { color: #4ec9b0; } .s { color: #ce9178; } .c { color: #6a9955; } .f { color: #dcdcaa; } .a { color: #9cdcfe; } .m { color: #c586c0; } .nu { color: #b5cea8; }
+
+/* 일정표 */
+.gantt { padding: 16px 20px; }
+.gantt h1 { font-size: 15px; margin: 0 0 8px; }
+.grid { display: grid; grid-template-columns: 180px repeat(60, 1fr); border-top: 1px solid #cfd4da; border-left: 1px solid #cfd4da; font-size: 11px; }
+.grid > div { border-right: 1px solid #e3e6ea; border-bottom: 1px solid #e3e6ea; height: 26px; }
+.grid .name { padding: 0 8px; line-height: 26px; border-right: 1px solid #cfd4da; white-space: nowrap; overflow: hidden; }
+.grid .head { background: #f1f3f5; text-align: center; line-height: 26px; font-size: 9px; color: #555; }
+.grid .wk { background: #fafbfc; }
+.grid .b { border-radius: 3px; margin: 5px 0; height: 16px; border: 0; color: #fff; font-size: 9px; line-height: 16px; padding-left: 4px; white-space: nowrap; overflow: hidden; }
+.grid .today { box-shadow: inset 1px 0 0 #e03131; }
+
+/* 보고서 */
+.report { padding: 48px 64px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px 48px; height: 100%; align-content: start; }
+.report h1 { grid-column: 1 / -1; font-size: 40px; margin: 0; letter-spacing: -0.5px; }
+.report h1 small { display: block; font-size: 15px; font-weight: 400; color: #666; margin-top: 8px; letter-spacing: 0; }
+.report h2 { font-size: 17px; margin: 0 0 8px; border-bottom: 2px solid #1a1a1a; padding-bottom: 6px; }
+.report p { font-size: 13px; line-height: 1.7; margin: 0 0 10px; color: #333; text-align: justify; }
+.report .note { font-size: 10px; color: #777; }
+</style>
+</head>
+<body>
+<script>
+// 고정된 씨앗의 난수(mulberry32). 그릴 때마다 같은 숫자가 나온다.
+function random(seed) {
+	return () => {
+		seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+		let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+		t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+}
+const COLORS = ['#e03131', '#1971c2', '#2f9e44', '#f08c00', '#9c36b5', '#0c8599', '#e8590c', '#5c7cfa'];
+const comma = (n) => Math.round(n).toLocaleString('ko-KR');
+
+// 꺾은선 그래프(SVG 문자열). stroke는 화면 픽셀 단위다.
+function lineChart({ width, height, series, points, seed, stroke = 1, dark = false, legend = null, fill = false }) {
+	const rand = random(seed);
+	const pad = { left: 40, right: 10, top: 8, bottom: 20 };
+	const w = width - pad.left - pad.right;
+	const h = height - pad.top - pad.bottom;
+	const gridColor = dark ? '#2a2f37' : '#e5e7ea';
+	const textColor = dark ? '#8b93a1' : '#666';
+	let svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="none">`;
+	for (let i = 0; i <= 5; i++) {
+		const y = pad.top + (h * i) / 5;
+		svg += `<line x1="${pad.left}" x2="${width - pad.right}" y1="${y + 0.5}" y2="${y + 0.5}" stroke="${gridColor}" stroke-width="1"/>`;
+		svg += `<text x="${pad.left - 5}" y="${y + 3}" font-size="9" text-anchor="end" fill="${textColor}">${comma((5 - i) * 200)}</text>`;
+	}
+	for (let i = 0; i <= 12; i++) {
+		const x = pad.left + (w * i) / 12;
+		svg += `<line x1="${x + 0.5}" x2="${x + 0.5}" y1="${pad.top}" y2="${pad.top + h}" stroke="${gridColor}" stroke-width="1"/>`;
+		svg += `<text x="${x}" y="${height - 6}" font-size="9" text-anchor="middle" fill="${textColor}">${i === 12 ? '' : `${i + 1}월`}</text>`;
+	}
+	for (let s = 0; s < series; s++) {
+		let value = 0.2 + rand() * 0.6;
+		const path = [];
+		for (let i = 0; i < points; i++) {
+			value = Math.min(0.97, Math.max(0.03, value + (rand() - 0.5) * 0.16));
+			path.push(`${(pad.left + (w * i) / (points - 1)).toFixed(1)},${(pad.top + h * (1 - value)).toFixed(1)}`);
+		}
+		const color = COLORS[s % COLORS.length];
+		if (fill) {
+			svg += `<polygon points="${pad.left},${pad.top + h} ${path.join(' ')} ${pad.left + w},${pad.top + h}" fill="${color}" opacity="0.12"/>`;
+		}
+		svg += `<polyline points="${path.join(' ')}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linejoin="round"/>`;
+	}
+	if (legend) {
+		legend.forEach((name, i) => {
+			const x = pad.left + 10 + i * 92;
+			svg += `<line x1="${x}" x2="${x + 16}" y1="${pad.top + 10.5}" y2="${pad.top + 10.5}" stroke="${COLORS[i % COLORS.length]}" stroke-width="${stroke}"/>`;
+			svg += `<text x="${x + 20}" y="${pad.top + 14}" font-size="10" fill="${textColor}">${name}</text>`;
+		});
+	}
+	return svg + '</svg>';
+}
+
+const REGIONS = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종'];
+const SENTENCES = [
+	'지난 분기에는 신규 가입이 늘었지만 한 달 뒤에도 남아 있는 비율은 그대로였다.',
+	'발표 자료는 한 장에 하나의 강조만 두면 듣는 사람이 길을 잃지 않는다.',
+	'측정하지 않은 개선은 개선이라고 부르기 어렵다. 먼저 지금의 수치를 적는다.',
+	'표는 비교하려는 값끼리 가까이 두고, 단위는 머리글에 한 번만 쓴다.',
+	'사진은 메시지를 받치는 재료다. 사진이 주인공인 장은 캡션을 짧게 쓴다.',
+	'회의에서 정한 것과 정하지 못한 것을 나눠 적으면 다음 회의가 짧아진다.',
+	'응답 시간은 평균이 아니라 느린 쪽의 값으로 본다. 불편은 거기서 생긴다.',
+	'캐시는 같은 일을 두 번 하지 않게 하지만, 언제 버릴지를 함께 정해야 한다.',
+];
+
+const PAGES = {
+	table() {
+		const rand = random(11);
+		const heads = ['지역 / 지점', '방문자', '가입', '전환율', '결제 건수', '매출(천 원)', '객단가(원)', '전월 대비', '상태'];
+		let rows = '';
+		for (let i = 0; i < 30; i++) {
+			const visit = 4000 + rand() * 90000;
+			const join = visit * (0.02 + rand() * 0.06);
+			const pay = join * (0.2 + rand() * 0.5);
+			const sales = pay * (18 + rand() * 40);
+			const change = (rand() - 0.45) * 30;
+			const state = change > 8 ? ['성장', '#2f9e44'] : change < -6 ? ['주의', '#e03131'] : ['유지', '#868e96'];
+			rows += `<tr><td>${REGIONS[i % 8]} ${Math.floor(i / 8) + 1}호점</td><td>${comma(visit)}</td><td>${comma(join)}</td><td>${(join / visit * 100).toFixed(2)}%</td>`
+				+ `<td>${comma(pay)}</td><td>${comma(sales)}</td><td>${comma(sales * 1000 / pay)}</td>`
+				+ `<td class="${change >= 0 ? 'up' : 'down'}">${change >= 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}%</td><td><span class="tag" style="background:${state[1]}">${state[0]}</span></td></tr>`;
+		}
+		return `<div class="table"><h1>지점별 월간 지표 (2026년 11월)</h1><p>단위: 명, 건, 천 원 · 전월 대비는 매출 기준 · 집계 시각 2026-12-01 09:00</p>`
+			+ `<table><tr>${heads.map((head) => `<th>${head}</th>`).join('')}</tr>${rows}</table></div>`;
+	},
+	lines() {
+		return `<div class="lines"><h1>지역별 주간 주문 수 (2026년)</h1><p>선 굵기 1px · 주 단위 52개 점 · 단위: 건</p>`
+			+ lineChart({ width: 1560, height: 820, series: 8, points: 52, seed: 21, legend: REGIONS }) + '</div>';
+	},
+	dashboard() {
+		const names = ['요청 수 (분당)', '응답 시간 p95 (ms)', '오류 비율 (%)', '힙 사용량 (MB)', 'DB 커넥션', '대기열 길이'];
+		const panels = names.map((name, i) => `<div class="panel"><h2>${name}<em>${comma(100 + i * 137)}</em></h2>`
+			+ lineChart({ width: 400, height: 280, series: 2 + (i % 3), points: 90, seed: 31 + i, stroke: 0.5, dark: true, fill: i % 2 === 0 }) + '</div>').join('');
+		return `<div class="dashboard"><header><b>서비스 상태</b><span>최근 6시간 · 30초마다 새로 고침</span><span>app-1 · mysql · redis · gotenberg</span></header>${panels}</div>`;
+	},
+	chat() {
+		const rand = random(41);
+		const people = [['지수', '#f783ac'], ['민호', '#4dabf7'], ['서연', '#69db7c']];
+		let messages = '';
+		for (let i = 0; i < 11; i++) {
+			const me = i % 3 === 2;
+			const person = people[i % 3];
+			const time = `<time>오후 ${2 + Math.floor(i / 4)}:${String(10 + i * 4).padStart(2, '0')}</time>`;
+			const text = SENTENCES[Math.floor(rand() * SENTENCES.length)];
+			messages += me
+				? `<div class="msg me"><div class="bubble">${text}</div>${time}</div>`
+				: `<div class="msg"><div class="avatar" style="background:${person[1]}"></div><div><div class="who">${person[0]}</div><div class="bubble">${text}</div></div>${time}</div>`;
+		}
+		return `<div class="phone"><div class="bar"><span>9:41</span><span>5G ▮▮▮</span></div><div class="title">발표 준비 <small>4</small></div>`
+			+ `<div class="chat">${messages}</div><div class="input"><div></div></div></div>`;
+	},
+	list() {
+		const groups = [
+			['알림', [['방해 금지', '#5856d6', true], ['소리와 진동', '#ff3b30', '켬'], ['배지 표시', '#ff9500', false]]],
+			['화면', [['밝기와 글자 크기', '#007aff', '보통'], ['다크 모드', '#1c1c1e', true], ['자동 잠금', '#34c759', '2분'], ['항상 켜 두기', '#32ade6', false]]],
+			['저장 공간', [['사진', '#ff2d55', '12.4GB'], ['문서', '#ffcc00', '3.1GB'], ['앱', '#af52de', '48.7GB'], ['시스템', '#8e8e93', '9.8GB']]],
+		];
+		const body = groups.map(([cap, items]) => `<div class="cap">${cap}</div><div class="group">` + items.map(([name, color, value]) =>
+			`<div class="item"><i style="background:${color}"></i><span>${name}</span>${typeof value === 'boolean' ? `<div class="toggle${value ? '' : ' off'}"></div>` : `<small>${value} ›</small>`}</div>`).join('') + '</div>').join('');
+		return `<div class="phone list"><div class="bar"><span>9:41</span><span>5G ▮▮▮</span></div><h1>설정</h1>${body}</div>`;
+	},
+	code() {
+		const lines = [
+			'<span class="k">package</span> com.example.report;', '',
+			'<span class="c">/** 지점별 지표를 모아 한 장짜리 요약을 만든다. 숫자는 캐시에서 읽고 없으면 다시 계산한다. */</span>',
+			'<span class="m">@Service</span>',
+			'<span class="k">public class</span> <span class="t">MonthlyReportService</span> {', '',
+			'    <span class="k">private static final</span> <span class="t">Duration</span> <span class="a">CACHE_TTL</span> = <span class="t">Duration</span>.<span class="f">ofHours</span>(<span class="nu">24</span>);',
+			'    <span class="k">private final</span> <span class="t">BranchRepository</span> <span class="a">branches</span>;',
+			'    <span class="k">private final</span> <span class="t">ReportCache</span> <span class="a">cache</span>;', '',
+			'    <span class="k">public</span> <span class="t">Report</span> <span class="f">monthly</span>(<span class="t">YearMonth</span> <span class="a">month</span>) {',
+			'        <span class="k">return</span> cache.<span class="f">find</span>(month).<span class="f">orElseGet</span>(() -> {',
+			'            <span class="t">List</span>&lt;<span class="t">Branch</span>&gt; all = branches.<span class="f">findAllWithSales</span>(month); <span class="c">// 쿼리 한 번</span>',
+			'            <span class="k">long</span> total = all.<span class="f">stream</span>().<span class="f">mapToLong</span>(<span class="t">Branch</span>::<span class="f">sales</span>).<span class="f">sum</span>();',
+			'            <span class="k">if</span> (total == <span class="nu">0</span>) {',
+			'                <span class="k">throw new</span> <span class="t">IllegalStateException</span>(<span class="s">"매출이 없는 달: "</span> + month);',
+			'            }',
+			'            <span class="t">Report</span> report = <span class="k">new</span> <span class="t">Report</span>(month, total, <span class="f">top</span>(all, <span class="nu">5</span>), <span class="f">growth</span>(all));',
+			'            cache.<span class="f">put</span>(month, report, <span class="a">CACHE_TTL</span>);',
+			'            <span class="k">return</span> report;',
+			'        });',
+			'    }', '',
+			'    <span class="c">// 매출이 큰 순서로 n개. 같은 값이면 이름 순서다.</span>',
+			'    <span class="k">private static</span> <span class="t">List</span>&lt;<span class="t">Branch</span>&gt; <span class="f">top</span>(<span class="t">List</span>&lt;<span class="t">Branch</span>&gt; <span class="a">all</span>, <span class="k">int</span> <span class="a">n</span>) {',
+			'        <span class="k">return</span> all.<span class="f">stream</span>()',
+			'            .<span class="f">sorted</span>(<span class="t">Comparator</span>.<span class="f">comparingLong</span>(<span class="t">Branch</span>::<span class="f">sales</span>).<span class="f">reversed</span>().<span class="f">thenComparing</span>(<span class="t">Branch</span>::<span class="f">name</span>))',
+			'            .<span class="f">limit</span>(n)',
+			'            .<span class="f">toList</span>();',
+			'    }', '',
+			'    <span class="k">private static double</span> <span class="f">growth</span>(<span class="t">List</span>&lt;<span class="t">Branch</span>&gt; <span class="a">all</span>) {',
+			'        <span class="k">long</span> before = all.<span class="f">stream</span>().<span class="f">mapToLong</span>(<span class="t">Branch</span>::<span class="f">lastMonthSales</span>).<span class="f">sum</span>();',
+			'        <span class="k">long</span> now = all.<span class="f">stream</span>().<span class="f">mapToLong</span>(<span class="t">Branch</span>::<span class="f">sales</span>).<span class="f">sum</span>();',
+			'        <span class="k">return</span> before == <span class="nu">0</span> ? <span class="nu">0.0</span> : (now - before) * <span class="nu">100.0</span> / before;',
+			'    }', '', '}',
+		];
+		const tree = ['d:report', 'MonthlyReportService.java', 'Report.java', 'ReportCache.java', 'ReportController.java', 'd:branch', 'Branch.java', 'BranchRepository.java', 'd:common', 'ApiError.java', 'GlobalExceptionHandler.java', 'd:resources', 'application.properties', 'd:test', 'MonthlyReportServiceTests.java'];
+		return `<div class="code mono"><div class="tabs"><span class="on">MonthlyReportService.java</span><span>Report.java</span><span>BranchRepository.java</span><span>application.properties</span></div>`
+			+ `<div class="tree">${tree.map((name) => name.startsWith('d:') ? `<div class="d">▾ ${name.slice(2)}</div>` : `<div>${name}</div>`).join('')}</div>`
+			+ `<pre class="mono">${lines.map((line, i) => `<span class="n">${i + 1}</span>${line}`).join('\n')}</pre>`
+			+ `<div class="status"><span>main</span><span>오류 0 · 경고 2</span><span>줄 18, 칸 42</span><span>UTF-8</span><span>Java 25</span></div></div>`;
+	},
+	gantt() {
+		const rand = random(71);
+		const tasks = ['요구 사항 정리', '화면 설계', 'API 명세', 'DB 설계', '공통 뼈대', '덱·슬라이드', '이미지 업로드', '이미지 처리', '무료 소재 검색', 'PDF 내보내기', '공유 보기', '요청 횟수 제한', '배포 자동화', '모니터링', '부하 측정', '백업과 복구', '실기기 확인', '문서 정리', '성능 개선', '회고'];
+		let cells = '<div class="name head">작업</div>' + Array.from({ length: 60 }, (_, i) => `<div class="head">${i % 5 === 0 ? `${Math.floor(i / 30) + 11}/${(i % 30) + 1}` : ''}</div>`).join('');
+		tasks.forEach((task, row) => {
+			const start = Math.min(52, Math.floor(row * 2.6 + rand() * 4));
+			const length = 3 + Math.floor(rand() * 9);
+			cells += `<div class="name">${row + 1}. ${task}</div>`;
+			for (let day = 0; day < 60; day++) {
+				const classes = [day % 7 >= 5 ? 'wk' : '', day === 37 ? 'today' : ''].join(' ');
+				if (day === start) {
+					cells += `<div class="b" style="grid-column: span ${Math.min(length, 60 - start)}; background:${COLORS[row % 8]}">${Math.round(rand() * 100)}%</div>`;
+					day += Math.min(length, 60 - start) - 1;
+				}
+				else {
+					cells += `<div class="${classes}"></div>`;
+				}
+			}
+		});
+		return `<div class="gantt"><h1>12월 프로젝트 일정 (11/1 ~ 12/30)</h1><div class="grid">${cells}</div></div>`;
+	},
+	report() {
+		const rand = random(81);
+		const bars = Array.from({ length: 12 }, (_, i) => {
+			const h = 40 + rand() * 180;
+			return `<rect x="${30 + i * 62}" y="${240 - h}" width="38" height="${h}" fill="${i === 10 ? '#e03131' : '#adb5bd'}"/><text x="${49 + i * 62}" y="258" font-size="11" text-anchor="middle" fill="#555">${i + 1}월</text><text x="${49 + i * 62}" y="${234 - h}" font-size="10" text-anchor="middle" fill="#333">${comma(h * 12)}</text>`;
+		}).join('');
+		let angle = -Math.PI / 2;
+		const pie = [0.34, 0.22, 0.17, 0.12, 0.09, 0.06].map((share, i) => {
+			const from = angle; angle += share * Math.PI * 2;
+			const [x1, y1, x2, y2] = [Math.cos(from), Math.sin(from), Math.cos(angle), Math.sin(angle)].map((v) => 130 + v * 110);
+			return `<path d="M130,130 L${x1},${y1} A110,110 0 ${share > 0.5 ? 1 : 0} 1 ${x2},${y2} Z" fill="${COLORS[i]}" stroke="#fff" stroke-width="1"/>`
+				+ `<rect x="280" y="${40 + i * 30}" width="12" height="12" fill="${COLORS[i]}"/><text x="300" y="${51 + i * 30}" font-size="13" fill="#333">${REGIONS[i]} ${(share * 100).toFixed(0)}%</text>`;
+		}).join('');
+		const text = (from, count) => Array.from({ length: count }, (_, i) => `<p>${SENTENCES[(from + i) % 8]} ${SENTENCES[(from + i + 3) % 8]} ${SENTENCES[(from + i + 5) % 8]}</p>`).join('');
+		return `<div class="report"><h1>2026년 연간 운영 보고<small>서비스 지표 요약 · 작성일 2026-12-24 · 대외비 아님</small></h1>`
+			+ `<section><h2>1. 요약</h2>${text(0, 3)}<h2>2. 월별 주문 수</h2><svg viewBox="0 0 780 270" width="780" height="270">${bars}<line x1="20" x2="770" y1="240.5" y2="240.5" stroke="#333" stroke-width="1"/></svg><p class="note">주: 11월은 행사 기간을 포함한다. 단위는 건이다.</p></section>`
+			+ `<section><h2>3. 지역별 비중</h2><svg viewBox="0 0 520 260" width="520" height="260">${pie}</svg><h2>4. 다음 해에 할 일</h2>${text(4, 3)}<p class="note">* 이 문서의 숫자는 표본을 만들려고 지어낸 값이다.</p></section></div>`;
+	},
+};
+
+const page = PAGES[location.hash.slice(1)] ?? PAGES.table;
+document.body.innerHTML = page();
+</script>
+</body>
+</html>

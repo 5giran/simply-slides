@@ -1,4 +1,4 @@
-# 성능 측정 계획 9번을 잴 때만 compose.yaml 위에 덮어쓴다(perf/draft-load/README.md).
+# 성능 측정 계획 9번과 10번을 잴 때만 compose.yaml 위에 덮어쓴다(perf/draft-load/README.md).
 services:
   # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다.
   app:
@@ -8,11 +8,14 @@ services:
       OPENAI_BASE_URL: http://fake-llm:8000/v1
       OPENAI_API_KEY: perf-key
       # 동시 실행 상한. "개선 전"은 이 값을 1000으로 올려 상한이 없는 것과 같게 만들어 잰다.
-      APP_DRAFT_CONCURRENCY: ${DRAFT_CONCURRENCY:-2}
+      APP_LLM_CONCURRENCY: ${DRAFT_CONCURRENCY:-2}
       # 측정은 한 IP에서 초안을 수백 번 요청한다. 하루 횟수(IP 5번, 전체 200번)에 걸리면
       # 동시 실행 상한이 아니라 횟수 제한을 재게 되므로 측정할 때만 올린다.
       APP_DRAFT_DAILY_LIMIT_PER_IP: 1000000
       APP_DRAFT_DAILY_LIMIT_TOTAL: 1000000
+      # 글 다듬기의 하루 횟수(IP 20번, 전체 1,000번)도 같은 이유로 올린다(계획 10번).
+      APP_POLISH_DAILY_LIMIT_PER_IP: 1000000
+      APP_POLISH_DAILY_LIMIT_TOTAL: 1000000
     depends_on:
       fake-llm:
         condition: service_started

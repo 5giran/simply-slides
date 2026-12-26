@@ -31,7 +31,8 @@ public record ImageView(long id, ImageStatus status, @Nullable String failureRea
 	}
 
 	/**
-	 * 크기 하나만 내려 주는 모양(PDF 인쇄용): maxWidth 이하에서 가장 큰 크기. 원본이 작아 그런 크기가 없으면 가장 작은 것.
+	 * PDF 인쇄용: maxWidth 이하의 크기만 내려 준다. 원본이 작아 그런 크기가 없으면 가장 작은 것 하나.
+	 * 어느 크기를 쓸지는 인쇄 화면이 사진이 그려지는 폭을 보고 고른다(js/print-photos.js).
 	 * 주소의 앞부분도 따로 받는다. 인쇄 화면을 여는 크롬은 다른 컨테이너라서, 브라우저가 쓰는 주소로는 닿지 못할 수 있다.
 	 */
 	public static ImageView forPrint(DeckImage image, String baseUrl, int maxWidth) {
@@ -51,13 +52,10 @@ public record ImageView(long id, ImageStatus status, @Nullable String failureRea
 				image.getSourceUrl());
 	}
 
-	// 상한이 없으면(MAX_VALUE) 전부, 있으면 그 이하에서 가장 큰 것 하나. widths는 작은 것부터 정렬되어 있다.
+	// maxWidth 이하의 크기. 하나도 없으면 가장 작은 것 하나. widths는 작은 것부터 정렬되어 있다.
 	static List<Integer> widthsUpTo(List<Integer> widths, int maxWidth) {
-		if (maxWidth == Integer.MAX_VALUE) {
-			return widths;
-		}
-		return List.of(widths.stream().filter(width -> width <= maxWidth).reduce((smaller, larger) -> larger)
-			.orElse(widths.getFirst()));
+		List<Integer> fitting = widths.stream().filter(width -> width <= maxWidth).toList();
+		return fitting.isEmpty() ? List.of(widths.getFirst()) : fitting;
 	}
 
 }

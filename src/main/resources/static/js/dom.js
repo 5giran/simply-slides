@@ -67,7 +67,8 @@ const CSS_VARIABLES = {
 	'--input-scale': isNumber,
 };
 
-function setCssVariables(element, variables) {
+/** 이미 그려진 요소의 CSS 변수를 바꾼다(사진을 끄는 동안의 미리보기). toDom의 cssVars와 같은 검사를 거친다. */
+export function setCssVariables(element, variables) {
 	for (const [name, value] of Object.entries(variables)) {
 		if (!Object.hasOwn(CSS_VARIABLES, name)) {
 			throw new Error(`허용하지 않는 CSS 변수: ${name}`);

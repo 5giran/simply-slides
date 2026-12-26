@@ -268,7 +268,7 @@ class PdfApiTests {
 		slowGotenberg.start();
 		GotenbergClient shortTimeout = new GotenbergClient(new PdfProperties(
 				URI.create("http://127.0.0.1:" + slowGotenberg.getAddress().getPort()), "http://slides-app:8080", "http://images",
-				1080, 1, 5, Duration.ofSeconds(1), Duration.ofMinutes(2), Duration.ofSeconds(10), Duration.ofMinutes(5)));
+				1920, 1, 5, Duration.ofSeconds(1), Duration.ofMinutes(2), Duration.ofSeconds(10), Duration.ofMinutes(5)));
 		doAnswer(call -> shortTimeout.render(call.getArgument(0))).when(gotenberg).render(anyString());
 		TestDeck deck = api.createDeck();
 		try {
@@ -447,7 +447,7 @@ class PdfApiTests {
 	}
 
 	@Test
-	void 인쇄용_조회의_이미지_주소는_1080_이하_크기_하나뿐이고_슬라이드_수와_무관하게_쿼리_수가_같다() throws Exception {
+	void 인쇄용_조회는_이미지마다_1920_이하의_크기별_주소를_주고_슬라이드_수와_무관하게_쿼리_수가_같다() throws Exception {
 		QueryCounter queries = new QueryCounter(entityManagerFactory);
 		Map<Integer, Long> queriesBySlideCount = new LinkedHashMap<>();
 		for (int slideCount : new int[] { 10, 100 }) {
@@ -464,12 +464,14 @@ class PdfApiTests {
 				.getContentAsString();
 			queriesBySlideCount.put(slideCount, queries.statements());
 
-			// 사진 꽉(원본 1920): 480·1080·1920 가운데 1080 하나. 구성원 사진(원본 800): 480 하나.
-			List<List<Object>> variantsByImage = JsonPath.read(body, "$.images[*].variants");
-			assertThat(variantsByImage).isNotEmpty().allSatisfy(variants -> assertThat(variants).hasSize(1));
-			assertThat(JsonPath.<List<Integer>>read(body, "$.images[*].variants[0].width")).containsOnly(480, 1080);
+			// 사진 꽉(원본 1920): 480·1080·1920 셋. 구성원 사진(원본 800): 480 하나. 어느 것을 쓸지는 인쇄 화면이 고른다.
+			List<List<Integer>> widthsByImage = JsonPath.<List<Object>>read(body, "$.images[*]")
+				.stream()
+				.map(image -> JsonPath.<List<Integer>>read(image, "$.variants[*].width"))
+				.toList();
+			assertThat(widthsByImage).isNotEmpty().containsOnly(List.of(480, 1080, 1920), List.of(480));
 			// 주소는 Gotenberg 컨테이너에서 닿는 주소로 시작한다(브라우저용 주소가 아니다).
-			assertThat(JsonPath.<List<String>>read(body, "$.images[*].variants[0].url"))
+			assertThat(JsonPath.<List<String>>read(body, "$.images[*].variants[*].url")).isNotEmpty()
 				.allMatch(url -> url.startsWith("http://" + TestcontainersConfiguration.HOST_FROM_CONTAINER + ":"));
 		}
 

@@ -13,13 +13,6 @@ export const SLOT_RATIOS = { cover: 16 / 9, 'full-photo': 16 / 9, 'photo-text': 
 // 구성원 사진은 사람 수에 따라 9~16%인데 큰 쪽으로 적는다(작게 적으면 흐린 사진을 받는다).
 const SLOT_WIDTHS = { cover: 1, 'full-photo': 1, 'photo-text': 0.5, member: 0.16 };
 
-// 기준점 버튼 3개. 이미지가 칸보다 옆으로 길면 왼쪽/가운데/오른쪽, 위아래로 길면 위/가운데/아래가 된다.
-export const ANCHORS = ['start', 'center', 'end'];
-const ANCHOR_POSITIONS = { start: 0, center: 0.5, end: 1 };
-
-// 두 비율이 이만큼 안에서 같으면 같은 모양으로 본다(1920x1080과 16/9처럼 정수로 떨어지지 않는 경우).
-const RATIO_EPSILON = 0.002;
-
 /** 이미지 목록(API 응답의 images) → ID로 찾는 Map. 그리기 모듈이 이 모양으로 받는다. */
 export function imageMap(images) {
 	return new Map((images ?? []).map((image) => [image.id, image]));
@@ -96,50 +89,30 @@ export function imageSources(image, kind, slideVw = 100) {
 }
 
 /**
- * 기준점 버튼이 저장할 "보일 영역"(원본에 대한 0~1 비율, 왼쪽 위가 원점).
- * 칸과 같은 비율의 사각형 가운데 원본 안에 들어가는 가장 큰 것을 만들고, 남는 방향으로 기준점만큼 민다.
+ * 칸을 꽉 채우는 가장 큰 "보일 영역"(원본에 대한 0~1 비율, 왼쪽 위가 원점). 칸과 같은 비율이고 원본의 가운데에 있다.
+ * 사진을 넣은 직후에 보이는 모습이고, 보일 위치를 끌어 정할 때는 이 크기가 가장 작게 보이는 한계다(js/image-move.js).
  *
- * @param anchor 'start'(왼쪽·위) | 'center' | 'end'(오른쪽·아래)
  * @param ratio 이미지의 가로세로 비율
  * @param slotRatio 칸의 가로세로 비율
  */
-export function anchorCrop(anchor, ratio, slotRatio) {
-	const crop = exactAnchorCrop(anchor, ratio, slotRatio);
-	// 저장하는 값은 소수 여섯 자리로 줄인다. 끝 기준에서도 x + width가 1을 넘지 않게 x를 줄인 폭에서 다시 구한다.
-	const width = round(crop.width, 6);
-	const height = round(crop.height, 6);
-	const position = ANCHOR_POSITIONS[anchor] ?? ANCHOR_POSITIONS.center;
-	return { x: round((1 - width) * position, 6), y: round((1 - height) * position, 6), width, height };
-}
-
-function exactAnchorCrop(anchor, ratio, slotRatio) {
-	const position = ANCHOR_POSITIONS[anchor] ?? ANCHOR_POSITIONS.center;
+export function coverCrop(ratio, slotRatio) {
 	if (ratio > slotRatio) {
 		// 이미지가 칸보다 옆으로 길다: 높이는 다 보이고 좌우가 잘린다.
 		const width = slotRatio / ratio;
-		return { x: (1 - width) * position, y: 0, width, height: 1 };
+		return { x: (1 - width) / 2, y: 0, width, height: 1 };
 	}
 	const height = ratio / slotRatio;
-	return { x: 0, y: (1 - height) * position, width: 1, height };
+	return { x: 0, y: (1 - height) / 2, width: 1, height };
 }
 
-/** 기준점 버튼이 움직이는 방향. 'x'(좌우) | 'y'(위아래) | null(이미지와 칸의 비율이 같아 잘리는 곳이 없다). */
-export function cropAxis(ratio, slotRatio) {
-	if (Math.abs(ratio - slotRatio) <= RATIO_EPSILON * slotRatio) {
-		return null;
-	}
-	return ratio > slotRatio ? 'x' : 'y';
-}
-
-/** 저장된 영역이 어느 기준점 버튼의 것인지. 버튼으로 만든 영역이 아니면 null. 영역이 없으면 가운데다. */
-export function anchorOf(crop, ratio, slotRatio) {
-	if (!validCrop(crop)) {
-		return 'center';
-	}
-	return ANCHORS.find((anchor) => {
-		const made = anchorCrop(anchor, ratio, slotRatio);
-		return Math.abs(made.x - crop.x) < 0.001 && Math.abs(made.y - crop.y) < 0.001;
-	}) ?? null;
+/**
+ * 채우기에서 지금 이 칸에 보이는 영역. 항상 칸과 같은 비율이다.
+ * 저장된 영역이 없거나 쓸 수 없으면 가운데다. 다른 모양의 칸에서 만든 영역은 가운데를 지키면서 이 칸의 비율로 줄인다.
+ *
+ * @param crop 슬라이드 내용에 저장된 영역({ x, y, width, height }). 없으면 undefined
+ */
+export function shownCrop(crop, ratio, slotRatio) {
+	return fitCrop(validCrop(crop) ? crop : coverCrop(ratio, slotRatio), ratio, slotRatio);
 }
 
 /**
@@ -163,7 +136,7 @@ export function imageBox(slot, ratio, slotRatio) {
 		const height = Math.min(1, slotRatio / ratio);
 		return { x: round((1 - width) / 2, 6), y: round((1 - height) / 2, 6), width: round(width, 6), height: round(height, 6) };
 	}
-	const crop = fitCrop(validCrop(slot?.crop) ? slot.crop : exactAnchorCrop('center', ratio, slotRatio), ratio, slotRatio);
+	const crop = shownCrop(slot?.crop, ratio, slotRatio);
 	return {
 		x: round(-crop.x / crop.width, 6),
 		y: round(-crop.y / crop.height, 6),
@@ -194,7 +167,8 @@ function validCrop(crop) {
 		&& x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1 + 1e-9 && y + height <= 1 + 1e-9;
 }
 
-function round(value, digits) {
+/** 소수 digits자리로 줄인다. 화면에 넣는 값과 저장하는 값(보일 영역은 여섯 자리)에 쓴다. */
+export function round(value, digits) {
 	const unit = 10 ** digits;
 	return Math.round(value * unit) / unit + 0; // + 0: -0을 0으로
 }

@@ -43,6 +43,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.jayway.jsonpath.JsonPath;
 import com.simplyslides.TestcontainersConfiguration;
 import com.simplyslides.auth.Tokens;
+import com.simplyslides.llm.LlmDailyQuota;
 import com.simplyslides.slide.Layout;
 import com.simplyslides.slide.LayoutRules;
 import com.simplyslides.slide.SlideContents;
@@ -453,7 +454,7 @@ class DraftApiTests {
 	// 오늘 서비스 전체가 LLM을 부른 요청 수(Redis).
 	private long countedToday() {
 		String value = redis.opsForValue()
-			.get(DraftQuota.totalKey(DraftQuota.day(Clock.systemUTC(), ZoneId.of("Asia/Seoul"))));
+			.get(DraftQuota.totalKey(LlmDailyQuota.day(Clock.systemUTC(), ZoneId.of("Asia/Seoul"))));
 		return value == null ? 0 : Long.parseLong(value);
 	}
 

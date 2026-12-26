@@ -3,6 +3,8 @@ package com.simplyslides.pdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.awt.image.BufferedImage;
 import java.net.URI;
@@ -11,9 +13,13 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
@@ -32,6 +38,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -48,8 +56,10 @@ import com.simplyslides.support.ImageApi;
 import com.simplyslides.support.PdfApi;
 import com.simplyslides.support.TestImages;
 
+import software.amazon.awssdk.services.s3.S3Client;
+
 /**
- * Issue #14 완료 조건 가운데 진짜 크롬으로 그려야 알 수 있는 것 (docs/acceptance.md 7절).
+ * Issue #14·#54 완료 조건 가운데 진짜 크롬으로 그려야 알 수 있는 것 (docs/acceptance.md 7절).
  * 운영과 같은 경로를 그대로 거친다: Gotenberg 컨테이너의 크롬이 앱의 /print#{렌더링 토큰}을 열고
  * → 그 화면이 GET /api/print로 데이터를 받고 → 글꼴과 이미지(MinIO)를 불러 → PDF가 된다.
  * 그래서 앱을 실제 포트로 띄운다(MockMvc는 요청을 보낼 때만 쓴다). 크롬은 컨테이너 안에서 호스트의 이 포트로 들어온다.
@@ -89,8 +99,18 @@ class PdfRenderTests {
 
 	PdfApi pdf;
 
-	// 앞표지, 사진 꽉(올린 사진 + 캡션), 한 문장, 구성원, 뒷표지
-	static final int SLIDE_COUNT = 5;
+	@Autowired
+	S3Client s3;
+
+	// 앞표지, 사진 꽉(올린 사진 + 캡션), 한 문장, 구성원(사진 있음), 사진 꽉(투명한 곳이 있는 사진), 뒷표지
+	static final int SLIDE_COUNT = 6;
+
+	// 쪽 번호(0부터)
+	static final int PHOTO_PAGE = 1;
+
+	static final int TEAM_PAGE = 3;
+
+	static final int CLEAR_PHOTO_PAGE = 4;
 
 	byte[] renderedPdf;
 
@@ -102,12 +122,16 @@ class PdfRenderTests {
 		pdf = new PdfApi(mockMvc);
 
 		TestDeck deck = api.createDeck("분기 보고", COVER_TITLE);
-		// 실제로 올리고 처리한 사진(원본 1600x900 → 480, 1080 WebP). 크롬이 MinIO에서 1080을 받는다.
-		String image = new ImageApi(mockMvc).process(deck, TestImages.jpeg(1600, 900), "image/jpeg");
-		long imageId = ((Number) JsonPath.read(image, "$.id")).longValue();
-		api.addSlide(deck, "FULL_PHOTO", "{\"image\": {\"imageId\": %d}, \"caption\": \"%s\"}".formatted(imageId, SCRIPT_TEXT));
+		// 실제로 올리고 처리한 사진(원본 2400x1350 → 480, 1080, 1920 WebP). 크롬이 MinIO에서 받는다.
+		ImageApi images = new ImageApi(mockMvc);
+		long photo = imageId(images.process(deck, TestImages.jpeg(2400, 1350), "image/jpeg"));
+		long face = imageId(images.process(deck, TestImages.jpeg(1200, 1200), "image/jpeg"));
+		long clear = imageId(images.process(deck, TestImages.pngWithHole(2400, 1350), "image/png"));
+		api.addSlide(deck, "FULL_PHOTO", "{\"image\": {\"imageId\": %d}, \"caption\": \"%s\"}".formatted(photo, SCRIPT_TEXT));
 		api.addStatement(deck, "한 장에 하나의 강조");
-		api.addSlide(deck, "TEAM", "{\"members\": [{\"name\": \"오기란\", \"role\": \"백엔드\"}]}");
+		api.addSlide(deck, "TEAM",
+				"{\"members\": [{\"name\": \"오기란\", \"role\": \"백엔드\", \"image\": {\"imageId\": %d}}]}".formatted(face));
+		api.addSlide(deck, "FULL_PHOTO", "{\"image\": {\"imageId\": %d}}".formatted(clear));
 
 		long jobId = pdf.requestJob(deck);
 		String done = pdf.awaitDone(deck, jobId);
@@ -139,7 +163,7 @@ class PdfRenderTests {
 	}
 
 	@Test
-	void PDF의_글꼴은_Pretendard이고_사진은_1080_크기로_들어가며_스크립트_문장은_글자로_보인다() throws Exception {
+	void PDF의_글꼴은_Pretendard이고_스크립트_문장은_글자로_보인다() throws Exception {
 		try (PDDocument document = Loader.loadPDF(renderedPdf)) {
 			List<String> fonts = new ArrayList<>();
 			for (PDPage page : document.getPages()) {
@@ -152,16 +176,70 @@ class PdfRenderTests {
 			// 크롬 컨테이너에는 한글 글꼴이 없다. 우리 서버가 준 글꼴 파일로 그려졌다는 뜻이다.
 			assertThat(fonts).isNotEmpty().allMatch(name -> name.contains("Pretendard"));
 
-			// 사진 꽉은 두 번째 쪽이다.
-			PDResources photoPage = document.getPage(1).getResources();
-			List<Integer> imageWidths = new ArrayList<>();
-			for (COSName name : photoPage.getXObjectNames()) {
-				if (photoPage.getXObject(name) instanceof PDImageXObject image) {
-					imageWidths.add(image.getWidth());
-				}
-			}
-			assertThat(imageWidths).containsExactly(1080);
-			assertThat(textOfPage(document, 2)).contains(SCRIPT_TEXT);
+			assertThat(textOfPage(document, PHOTO_PAGE + 1)).contains(SCRIPT_TEXT);
+		}
+	}
+
+	@Test
+	void PDF에서_사진_꽉_장의_사진은_가로_1920_JPEG이고_구성원_사진은_가로_480_JPEG이다() throws Exception {
+		try (PDDocument document = Loader.loadPDF(renderedPdf)) {
+			// 사진 꽉: 가로 1920 화면에서 화면 폭 전체다. 480·1080·1920 가운데 1920.
+			PDImageXObject photo = onlyImage(document, PHOTO_PAGE);
+			assertThat(photo.getWidth()).isEqualTo(1920);
+			// 구성원 사진: 화면 폭의 16%(307px)다. 480·1080 가운데 480.
+			PDImageXObject face = onlyImage(document, TEAM_PAGE);
+			assertThat(face.getWidth()).isEqualTo(480);
+			// 크롬은 JPEG만 받은 그대로 넣는다(DCTDecode). 다른 형식은 픽셀을 풀어 무손실(FlateDecode)로 다시 압축한다.
+			assertThat(photo.getStream().getFilters()).containsExactly(COSName.DCT_DECODE);
+			assertThat(face.getStream().getFilters()).containsExactly(COSName.DCT_DECODE);
+		}
+	}
+
+	@Test
+	void 투명한_곳이_있는_사진은_PDF에서도_투명하다() throws Exception {
+		try (PDDocument document = Loader.loadPDF(renderedPdf)) {
+			PDImageXObject clear = onlyImage(document, CLEAR_PHOTO_PAGE);
+
+			// JPEG에는 투명이 없어서 바꾸지 않고 넣는다. 투명한 정도는 PDF에서 따로 붙는 그림(SMask)에 담긴다.
+			assertThat(clear.getStream().getFilters()).doesNotContain(COSName.DCT_DECODE);
+			assertThat(clear.getSoftMask()).isNotNull();
+			// 무손실로 들어가는 사진은 1920이 있어도 1080을 쓴다(크게 넣으면 PDF와 크롬의 메모리가 사진 수만큼 커진다).
+			assertThat(clear.getWidth()).isEqualTo(1080);
+		}
+	}
+
+	@Test
+	void 가장_무거운_덱의_PDF가_Gotenberg_메모리_상한과_렌더링_시간_상한_안에서_만들어진다() throws Exception {
+		// 100장, 사진 300장(덱당 상한): 표지 2장(배경 사진) + 사진 꽉 58장 + 구성원 40장(한 장에 6명).
+		// 사진 300장을 실제로 처리하면 느리므로, 처리한 사진 한 장의 크기별 파일을 저장소에서 300벌 복사한다.
+		// 크롬에게는 주소가 다르면 다른 사진이다(한 장씩 따로 받아 풀고 JPEG으로 바꾼다).
+		TestDeck deck = api.createDeck("무거운 덱", "무거운 덱");
+		long source = imageId(new ImageApi(mockMvc).process(deck, TestImages.jpeg(2400, 1350), "image/jpeg"));
+		String sourceHash = contentHash(source);
+		Iterator<Long> photos = Stream.generate(() -> copyOf(deck, sourceHash)).limit(300).iterator();
+
+		List<Long> slideIds = api.slideIdsInOrder(deck);
+		putSlide(deck, slideIds.getFirst(), "FRONT_COVER", "{\"title\": \"무거운 덱\", \"image\": {\"imageId\": %d}}".formatted(photos.next()));
+		putSlide(deck, slideIds.getLast(), "BACK_COVER", "{\"message\": \"감사합니다\", \"image\": {\"imageId\": %d}}".formatted(photos.next()));
+		for (int i = 0; i < 58; i++) {
+			api.addSlide(deck, "FULL_PHOTO", "{\"image\": {\"imageId\": %d}}".formatted(photos.next()));
+		}
+		for (int i = 0; i < 40; i++) {
+			String members = IntStream.range(0, 6)
+				.mapToObj(seat -> "{\"name\": \"구성원\", \"image\": {\"imageId\": %d}}".formatted(photos.next()))
+				.collect(Collectors.joining(", "));
+			api.addSlide(deck, "TEAM", "{\"members\": [" + members + "]}");
+		}
+		assertThat(photos.hasNext()).isFalse();
+
+		long jobId = pdf.requestJob(deck);
+		String done = pdf.awaitDone(deck, jobId);
+
+		// 상한을 넘으면 컨테이너 안의 크롬이 강제 종료되거나(RENDER_FAILED) 60초를 넘겨(RENDER_TIMEOUT) FAILED가 된다.
+		assertThat(JsonPath.<String>read(done, "$.status")).as(done).isEqualTo("READY");
+		try (PDDocument document = Loader.loadPDF(download(JsonPath.read(done, "$.downloadUrl")))) {
+			assertThat(document.getNumberOfPages()).isEqualTo(100);
+			assertThat(onlyImage(document, 1).getWidth()).isEqualTo(1920);
 		}
 	}
 
@@ -260,6 +338,49 @@ class PdfRenderTests {
 			max = Math.max(max, Math.abs(((a >> shift) & 0xff) - ((b >> shift) & 0xff)));
 		}
 		return max;
+	}
+
+	private static long imageId(String imageJson) {
+		return ((Number) JsonPath.read(imageJson, "$.id")).longValue();
+	}
+
+	private String contentHash(long deckImageId) {
+		return jdbcTemplate.queryForObject(
+				"SELECT f.content_hash FROM deck_image d JOIN image_file f ON f.id = d.image_file_id WHERE d.id = ?",
+				String.class, deckImageId);
+	}
+
+	// READY인 이미지 하나를 덱에 더한다. 크기별 파일은 sourceHash의 것을 저장소 안에서 복사한다.
+	private long copyOf(TestDeck deck, String sourceHash) {
+		long copy = api.insertReadyImage(deck.id(), 2400, 1350);
+		String hash = contentHash(copy);
+		for (int width : new int[] { 480, 1080, 1920 }) {
+			s3.copyObject(request -> request.sourceBucket(TestcontainersConfiguration.PUBLIC_BUCKET)
+				.sourceKey(sourceHash + "/" + width + ".webp")
+				.destinationBucket(TestcontainersConfiguration.PUBLIC_BUCKET)
+				.destinationKey(hash + "/" + width + ".webp"));
+		}
+		return copy;
+	}
+
+	private void putSlide(TestDeck deck, long slideId, String layout, String contentJson) throws Exception {
+		mockMvc.perform(put("/api/deck/slides/" + slideId).header(HttpHeaders.AUTHORIZATION, deck.bearer())
+			.header(HttpHeaders.IF_MATCH, api.ifMatch(deck))
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("{\"layout\": \"%s\", \"content\": %s}".formatted(layout, contentJson))).andExpect(status().isOk());
+	}
+
+	// 그 쪽에 든 그림 하나. pageIndex는 0부터다.
+	private static PDImageXObject onlyImage(PDDocument document, int pageIndex) throws Exception {
+		PDResources resources = document.getPage(pageIndex).getResources();
+		List<PDImageXObject> images = new ArrayList<>();
+		for (COSName name : resources.getXObjectNames()) {
+			if (resources.getXObject(name) instanceof PDImageXObject image) {
+				images.add(image);
+			}
+		}
+		assertThat(images).hasSize(1);
+		return images.getFirst();
 	}
 
 	private static String textOfPage(PDDocument document, int pageNumber) throws Exception {

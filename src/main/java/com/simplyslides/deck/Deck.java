@@ -47,6 +47,9 @@ public class Deck {
 
 	private Instant updatedAt;
 
+	// 마지막으로 쓰인 시각(편집 토큰으로 온 요청, 공유 조회). 하루에 한 번만 고친다(DeckUsageRecorder). 예약 정리의 기준이다.
+	private Instant lastUsedAt;
+
 	// JPA가 DB에서 읽은 행으로 객체를 만들 때 쓰는 기본 생성자.
 	protected Deck() {
 	}
@@ -59,6 +62,7 @@ public class Deck {
 		this.version = 0;
 		this.createdAt = now;
 		this.updatedAt = now;
+		this.lastUsedAt = now;
 	}
 
 	public Long getId() {
@@ -83,6 +87,10 @@ public class Deck {
 
 	public Instant getUpdatedAt() {
 		return updatedAt;
+	}
+
+	public Instant getLastUsedAt() {
+		return lastUsedAt;
 	}
 
 }

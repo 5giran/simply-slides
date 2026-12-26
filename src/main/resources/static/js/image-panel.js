@@ -1,11 +1,12 @@
 // 이미지 패널(편집 화면에서 아래에서 올라오는 판)의 내용: 출처 버튼 + 이 덱에서 쓴 이미지.
 // [무료 소재]를 켜면 "이 덱에서 쓴 이미지" 자리에 검색이 온다. 검색의 내용은 stock-photos.js가 그린다.
-// 지금 칸에 사진이 있으면 표시 방식(채우기 ↔ 전체 보이기), 보일 위치(기준점 버튼 3개), 사진 빼기도 여기서 한다.
+// 지금 칸에 사진이 있으면 표시 방식(채우기 ↔ 전체 보이기), 보일 위치(미리보기의 사진을 끌어서), 사진 빼기도 여기서 한다.
+// 끄는 것을 듣고 좌표를 계산하는 일은 image-move.js가 한다. 여기는 끌 수 있는 미리보기와 그 안의 칸에 표시만 붙인다.
 // 사진을 길게 누르면 덱에서 지운다(전체보기에서 슬라이드를 지우는 것과 같은 조작). 길게 누르기를 듣는 일은 edit.js가 한다.
 // 순수 함수만 있다(상태 → 트리). 상태를 바꾸고 서버와 이야기하는 일은 edit.js가 한다.
 
 import { h } from './dom.js';
-import { ANCHORS, SLOT_RATIOS, anchorOf, cropAxis, imageMap, imageRatio, imageSources, safeColor } from './image-fit.js';
+import { SLOT_RATIOS, imageMap, imageRatio, imageSources, safeColor, shownCrop } from './image-fit.js';
 import { failureMessage } from './image-upload.js';
 import { getField, imageRequired, imageSlotKind, usedImageIds } from './slide-content.js';
 import { markLoaded, slideTree } from './slide-render.js';
@@ -17,12 +18,6 @@ const UPLOAD_STEPS = {
 	preparing: '줄이는 중',
 	uploading: '올리는 중',
 	waiting: '순서를 기다리는 중', // 서버의 대기열이 차서 완료 알림을 다시 보내려고 기다린다
-};
-
-// 기준점 버튼의 이름과 아이콘. 이미지가 칸보다 옆으로 길면 좌우, 위아래로 길면 위아래로 민다.
-const ANCHOR_BUTTONS = {
-	x: { start: ['왼쪽', 'anchor-left'], center: ['가운데', 'anchor-center-x'], end: ['오른쪽', 'anchor-right'] },
-	y: { start: ['위', 'anchor-top'], center: ['가운데', 'anchor-center-y'], end: ['아래', 'anchor-bottom'] },
 };
 
 /**
@@ -96,7 +91,7 @@ export function unusedFailures(images, slides) {
  * @param model.theme 덱의 테마 이름. 지금 칸의 미리보기를 그 테마로 그린다
  * @param model.stockOpen 무료 소재 검색을 보는 중인가. 그동안에는 지금 칸의 조정과 이 덱의 이미지를 접어 둔다
  *   (검색 결과가 들어갈 자리를 비운다). 출처 버튼은 그대로 있어서 올리기와 이 덱의 이미지로 언제든 돌아간다
- * @param actions { upload(), toggleStock(), pick(event, imageId), selectField(field), setFit(fit), setAnchor(anchor), remove() }
+ * @param actions { upload(), toggleStock(), pick(event, imageId), selectField(field), setFit(fit), resetCrop(), remove() }
  */
 export function imagePanelView({ slide = null, field = null, creating = null, changing = null, images, uploads, failures, theme = null, stockOpen = false }, actions) {
 	const byId = imageMap(images);
@@ -109,7 +104,7 @@ export function imagePanelView({ slide = null, field = null, creating = null, ch
 		// 사진 칸이 없는 장: 고른 사진으로 사진 꽉 장을 바로 뒤에 만든다(deck-ops.js photoSlideAfter). 무료 소재를 보는 중에도 보인다.
 		slide && kind === null && h('p', { class: 'dialog__text' }, ['이 장에는 사진 칸이 없어요. 사진을 고르면 바로 뒤에 사진 꽉 장이 만들어져요.']),
 		kind === 'member' && memberButtons(slide, field, actions),
-		slot && !stockOpen && adjustment(slide, kind, slot, byId, theme, actions),
+		slot && !stockOpen && adjustment(slide, kind, slot, field, byId, cropTarget({ slide, field, images }) !== null, theme, actions),
 		h('div', { class: 'button-row' }, [
 			button({ icon: 'upload', label: '사진 올리기', kind: 'primary', 'data-key': 'upload', onclick: actions.upload }),
 			// 켜고 끄는 버튼이다(아래 막대의 [전체보기]와 같은 방식). 켜면 아래가 검색으로 바뀌고, 다시 누르면 이 덱의 이미지로 돌아온다.
@@ -150,28 +145,73 @@ function memberButtons(slide, field, actions) {
 	]);
 }
 
-// 지금 칸의 사진: 미리보기(같은 그리기 모듈) + 표시 방식 + 보일 위치 + 빼기.
-function adjustment(slide, kind, slot, byId, theme, actions) {
-	const ratio = imageRatio(byId.get(slot.imageId));
+/**
+ * 지금 칸의 사진을 끌어 옮길 수 있으면 그 계산에 쓸 값, 아니면 null(image-move.js onPhotoMove의 current).
+ * 끌 수 있는 칸: 그릴 수 있는 사진(READY, 가로세로를 앎)이 채우기로 들어 있는 칸. 구성원 사진은 항상 채우기다.
+ *
+ * @returns { crop: 지금 보이는 영역, ratio: 이미지의 비율, slotRatio: 칸의 비율 }
+ */
+export function cropTarget({ slide, field, images }) {
+	const kind = slide ? imageSlotKind(slide.layout) : null;
+	const slot = kind && field ? getField(slide.content, field) ?? null : null;
+	const image = slot ? imageMap(images).get(slot.imageId) : null;
+	const ratio = imageRatio(image);
+	if (ratio === null || imageSources(image, kind) === null || (slot.fit === 'CONTAIN' && kind !== 'member')) {
+		return null;
+	}
+	return { crop: shownCrop(slot.crop, ratio, SLOT_RATIOS[kind]), ratio, slotRatio: SLOT_RATIOS[kind] };
+}
+
+// 지금 칸의 사진: 미리보기(같은 그리기 모듈) + 표시 방식 + 처음 위치로 + 빼기.
+function adjustment(slide, kind, slot, field, byId, movable, theme, actions) {
 	const contain = slot.fit === 'CONTAIN' && kind !== 'member';
-	const axis = ratio === null || contain ? null : cropAxis(ratio, SLOT_RATIOS[kind]);
-	const anchor = axis && anchorOf(slot.crop, ratio, SLOT_RATIOS[kind]);
+	const removable = !imageRequired(slide.layout);
+	const preview = slideTree(slide, { images: byId, theme });
 	return h('div', { class: 'image-panel__group' }, [
 		// 판이 슬라이드를 가리므로, 고친 결과를 여기서 바로 보여 준다.
-		h('div', { class: 'image-panel__preview', 'aria-hidden': 'true' }, [slideTree(slide, { images: byId, theme })]),
+		// 끌 수 있으면 미리보기 전체가 끄는 곳이다(구성원 사진은 미리보기에서 작아서 그 위에 두 손가락을 올릴 수 없다).
+		movable
+			? h('div', {
+				class: 'image-panel__preview image-panel__preview--movable',
+				role: 'group',
+				'aria-label': '사진의 보일 위치. 방향키로 옮기고 +와 -로 확대·축소해요.',
+				'aria-keyshortcuts': 'ArrowLeft ArrowRight ArrowUp ArrowDown + -',
+				tabindex: '0',
+				'data-key': 'crop',
+				'data-crop-surface': true,
+			}, [markCropTarget(preview, field)])
+			: h('div', { class: 'image-panel__preview', 'aria-hidden': 'true' }, [preview]),
+		// 숨은 조작(끌기, 벌리기)은 글자로 알려 준다.
+		movable && h('p', { class: 'image-panel__label' }, ['미리보기의 사진을 끌어 옮기고, 두 손가락으로 벌려 확대할 수 있어요.']),
 		// 구성원 사진은 채우기 고정이라 표시 방식을 고르지 않는다.
 		kind !== 'member' && h('div', { class: 'button-row', role: 'group', 'aria-label': '표시 방식' }, [
 			button({ icon: 'cover', label: '채우기', 'aria-pressed': String(!contain), 'data-key': 'fit-cover', onclick: () => actions.setFit('COVER') }),
 			button({ icon: 'contain', label: '전체 보이기', 'aria-pressed': String(contain), 'data-key': 'fit-contain', onclick: () => actions.setFit('CONTAIN') }),
 		]),
-		// 잘리는 곳이 있을 때만 어느 쪽을 보일지 고른다.
-		axis && h('div', { class: 'button-row', role: 'group', 'aria-label': '보일 위치' }, ANCHORS.map((name) => {
-			const [label, iconName] = ANCHOR_BUTTONS[axis][name];
-			return button({ icon: iconName, label, 'aria-pressed': String(anchor === name), 'data-key': `anchor-${name}`, onclick: () => actions.setAnchor(name) });
-		})),
-		// 필수 칸의 사진은 바꿀 수만 있다. 사진은 덱에 남으므로 삭제(빨강)가 아니다.
-		!imageRequired(slide.layout) && button({ icon: 'close', label: '사진 빼기', class: 'button--wide', 'data-key': 'remove', onclick: actions.remove }),
+		(movable || removable) && h('div', { class: 'button-row' }, [
+			// 넣었을 때의 모습(가운데, 확대 없음)으로. 손으로는 정확히 되돌리기 어렵다. 저장된 영역이 없으면 이미 그 모습이다.
+			movable && button({ icon: 'refresh', label: '처음 위치로', disabled: !slot.crop, 'data-key': 'crop-reset', onclick: actions.resetCrop }),
+			// 필수 칸의 사진은 바꿀 수만 있다. 사진은 덱에 남으므로 삭제(빨강)가 아니다.
+			removable && button({ icon: 'close', label: '사진 빼기', 'data-key': 'remove', onclick: actions.remove }),
+		]),
 	]);
+}
+
+// 미리보기에서 지금 고르는 이미지 칸에 표시(data-crop-target)를 붙인 새 트리.
+// 미리보기는 편집용 표시 없이 그리므로 칸의 경로가 없다. 몇 번째 이미지 칸인지로 찾는다(구성원 페이지는 사람 순서대로 한 칸씩이다).
+function markCropTarget(tree, field) {
+	const index = field === 'image' ? 0 : Number(field.split('.')[1]);
+	let seen = 0;
+	const mark = (node) => {
+		if (typeof node === 'string') {
+			return node;
+		}
+		if ((node.attrs.class ?? '').split(' ').includes('image-slot')) {
+			return seen++ === index ? { ...node, attrs: { ...node.attrs, 'data-crop-target': true } } : node;
+		}
+		return { ...node, children: node.children.map(mark) };
+	};
+	return mark(tree);
 }
 
 // 쓸 수 있는 사진 한 장. 누르면 지금 칸에 들어간다(칸이 없는 장이면 새 사진 꽉 장이 된다). 지금 칸에 든 사진에는 표시를 한다.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""표본 사진 10장을 받는다 (perf/image-size/README.md).
+"""표본 가운데 받아 오는 32장을 받는다 (perf/image-size/README.md). 나머지 8장은 make_screens.sh가 만든다.
 
 samples.tsv의 주소에서 받아 SHA-1이 목록과 같은지 확인한다. 이미 있고 해시가 같으면 건너뛴다.
 파이썬 표준 라이브러리만 쓴다.
@@ -22,7 +22,7 @@ def main():
     for line in (HERE / "samples.tsv").read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#"):
             continue
-        name, _device, _license, sha1, url, _page = line.split("\t")
+        name, _kind, _device, _license, sha1, url, _page = line.split("\t")
         path = target / name
         if path.exists() and hashlib.sha1(path.read_bytes()).hexdigest() == sha1:
             print(f"있음: {name}")

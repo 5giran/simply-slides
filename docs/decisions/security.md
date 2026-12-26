@@ -19,7 +19,7 @@
 - `Content-Security-Policy`([ContentSecurityPolicy](../../src/main/java/com/simplyslides/common/config/ContentSecurityPolicy.java)): 브라우저에게 주는 허용 목록이다. 편집 토큰이 브라우저에 있어서 스크립트가 하나라도 끼어들면 곧 권한 탈취다. 첫 방어는 글자를 텍스트로만 넣는 화면 코드이고, 이 헤더는 그것이 뚫렸을 때의 두 번째 방어다.
   - `script-src 'self'`, `style-src 'self'`, `font-src 'self'`: 우리 서버의 파일만. 인라인 스크립트·스타일과 `eval`은 막힌다. 화면 파일에 인라인이 없다는 것은 테스트가 지킨다([StaticPagesTests](../../src/test/java/com/simplyslides/web/StaticPagesTests.java), `no-html-sinks.test.js`).
   - `img-src 'self' blob: {이미지 주소} {소재 미리보기 주소}`: `blob:`은 올리기 전에 기기의 사진을 읽어 줄일 때 쓴다. 빼면 사진 올리기가 막힌다. 소재 미리보기 주소는 `https://cdn.pixabay.com`과 `https://pixabay.com`이다(#12). 검색 결과의 미리보기만 Pixabay에서 바로 받고(약관이 허용하는 쓰임이다), 고른 사진은 우리 저장소에서 온다. `connect-src`에는 넣지 않아서 스크립트가 Pixabay로 요청을 보낼 수는 없다.
-  - `connect-src 'self' {업로드 주소}`: 브라우저가 파일을 저장소에 직접 올리기 때문이다.
+  - `connect-src 'self' {업로드 주소} {인쇄 화면용 이미지 주소}`: 브라우저가 파일을 저장소에 직접 올리기 때문이다. 이미지 주소는 PDF 인쇄 화면이 사진을 `fetch`로 읽어 JPEG으로 바꾸기 때문이다(#54, [PDF의 사진](pdf.md#pdf의-사진-화면에-맞는-크기를-jpeg으로-바꿔-넣는다-54)). `img-src`에 이미 열려 있는 주소이고, 읽은 내용을 스크립트가 볼 수 있는지는 그 주소의 CORS가 따로 정한다.
   - `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, `form-action 'self'`.
   - 우리 서버 밖의 출처는 이미지 주소, 소재 미리보기 주소, 업로드 주소뿐이고 설정값에서 읽는다. 로컬(MinIO)과 운영(R2)이 코드 변경 없이 맞는다.
 - 한계: nginx가 직접 만드는 응답(막아 둔 경로의 404, 413, 502)에는 이 헤더가 없다. 본문이 nginx의 기본 에러 화면이라 스크립트가 없다.

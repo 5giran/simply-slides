@@ -39,6 +39,10 @@ services:
       PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
       # 메모 초안(LLM)이 쓰는 OpenAI API 키. 없어도 앱은 뜨고, 메모 초안만 "지금 쓸 수 없음"으로 답한다.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # 오래 쓰이지 않은 덱을 지우는 예약 작업. 지운 것은 되돌릴 수 없어서, .env에 true를 넣었을 때만 지운다.
+      DECK_CLEANUP_ENABLED: ${DECK_CLEANUP_ENABLED:-false}
+      # 어느 덱도 쓰지 않는 이미지 파일과 덱이 없어진 PDF 파일을 저장소에서 지우는 예약 작업. 위와 따로 켠다.
+      FILE_CLEANUP_ENABLED: ${FILE_CLEANUP_ENABLED:-false}
       # JVM 힙 상한. 컨테이너 상한(APP_MEMORY_LIMIT)보다 작아야 한다(힙 밖 메모리와 cwebp 프로세스 몫).
       JAVA_TOOL_OPTIONS: -Xmx${APP_HEAP_MAX:?}
     mem_limit: ${APP_MEMORY_LIMIT:?}
@@ -119,6 +123,10 @@ services:
       # 크롬이 열 수 있는 주소(정규식, 쉼표로 구분). 우리 인쇄 화면과 이미지 주소뿐이다. 하위 리소스에도 적용된다.
       # 화면에 들어가는 주소는 모두 서버가 만들지만, 어딘가로 다른 주소가 섞여 들어와도 내부망이나 바깥으로 나가지 못하게 한다.
       CHROMIUM_ALLOW_LIST: "^http://slides-app:8080/,^${PDF_IMAGE_BASE_URL:-${IMAGE_PUBLIC_BASE_URL:?}}/"
+      # 인쇄 화면의 스크립트가 다른 주소(이미지 저장소)에서 온 사진의 픽셀을 읽게 한다(동일 출처 정책을 끈다).
+      # 인쇄 화면은 사진을 JPEG으로 바꿔서 넣는데(js/print-photos.js), 켜 두면 크롬이 픽셀 읽기를 막아 PDF가 실패한다.
+      # 이 크롬이 여는 화면은 우리 인쇄 화면뿐이고, 갈 수 있는 주소는 위 허용 목록이 그대로 묶는다(docs/decisions/pdf.md).
+      CHROMIUM_DISABLE_WEB_SECURITY: "true"
     mem_limit: ${GOTENBERG_MEMORY_LIMIT:?}
     # 메모리+스왑 상한을 같은 값으로 둔다(= 스왑 금지). mem_limit만 있으면 RAM만 묶여서, 넘친 몫이 스왑으로 간다.
     memswap_limit: ${GOTENBERG_MEMORY_LIMIT:?}

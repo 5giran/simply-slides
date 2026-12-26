@@ -71,13 +71,14 @@ class DeckThemeTests {
 	}
 
 	// 마이그레이션 전에 있던 행과 같은 모양: theme 값을 주지 않고 넣는다. 칸의 기본값이 채운다.
+	// last_used_at은 기본값이 없는 칸이라(V4) 값을 준다. 테마 칸(V5)보다 먼저 생긴 칸이다.
 	@Test
 	void 테마_칸이_생기기_전에_만든_덱의_테마도_기본_테마다() throws Exception {
 		String editToken = "legacy-edit-" + UUID.randomUUID();
 		String shareToken = "legacy-share-" + UUID.randomUUID();
 		jdbcTemplate.update("""
-				INSERT INTO deck (title, edit_token_hash, share_token_hash, version, created_at, updated_at)
-				VALUES ('예전 덱', ?, ?, 7, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+				INSERT INTO deck (title, edit_token_hash, share_token_hash, version, created_at, updated_at, last_used_at)
+				VALUES ('예전 덱', ?, ?, 7, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
 				""", Tokens.sha256Hex(editToken), Tokens.sha256Hex(shareToken));
 
 		mockMvc.perform(get("/api/deck").header(HttpHeaders.AUTHORIZATION, "Bearer " + editToken))
