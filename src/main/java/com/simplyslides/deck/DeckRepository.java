@@ -21,7 +21,7 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	 * uk_deck_share_token_hash로 덱을 찾고, 집계는 idx_deck_image_deck_status로 이 덱의 이미지 행만 본다.
 	 */
 	@Query("""
-			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.version, d.lastUsedAt,
+			select new com.simplyslides.deck.SharedDeckHead(d.id, d.title, d.theme, d.version, d.lastUsedAt,
 				(select max(i.statusChangedAt) from DeckImage i where i.deckId = d.id))
 			from Deck d where d.shareTokenHash = :shareTokenHash
 			""")
@@ -46,6 +46,10 @@ public interface DeckRepository extends JpaRepository<Deck, Long> {
 	@Modifying
 	@Query("update Deck d set d.title = :title where d.id = :id")
 	int updateTitle(long id, String title);
+
+	@Modifying
+	@Query("update Deck d set d.theme = :theme where d.id = :id")
+	int updateTheme(long id, Theme theme);
 
 	// 저장된 해시를 바꾸면 예전 편집 토큰은 더 이상 어떤 덱도 찾지 못한다.
 	@Modifying

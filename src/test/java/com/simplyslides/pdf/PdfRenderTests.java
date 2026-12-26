@@ -6,13 +6,17 @@ import static org.assertj.core.api.Assertions.within;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.awt.image.BufferedImage;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -24,6 +28,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -32,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -257,6 +263,81 @@ class PdfRenderTests {
 		// 틀린 렌더링 토큰으로 연 인쇄 화면: 인쇄용 조회가 401이다. Gotenberg는 409로 답한다(200과 빈 PDF가 아니다).
 		assertThatThrownBy(() -> gotenberg.render(APP_FROM_CHROME + "/print#not-a-render-token"))
 			.isInstanceOf(HttpClientErrorException.Conflict.class);
+	}
+
+	// Issue #56: 테마가 PDF까지 가는지는 진짜 크롬으로 그려야 안다(docs/acceptance.md 1절 "테마").
+	// 색 값은 테마를 정한 곳(css/slide.css)에서 읽는다. 거기서 값을 바꿔도 이 테스트는 그대로다.
+	@Test
+	void 검은_바탕_덱의_PDF는_쪽의_바탕이_검은_바탕_테마의_바탕색이다() throws Exception {
+		TestDeck deck = api.createDeck();
+		api.addStatement(deck, "한 장에 하나의 강조");
+		api.changeTheme(deck, "DARK");
+
+		long jobId = pdf.requestJob(deck);
+		String done = pdf.awaitDone(deck, jobId);
+
+		assertThat(JsonPath.<String>read(done, "$.status")).isEqualTo("READY");
+		String css = new String(new ClassPathResource("static/css/slide.css").getContentAsByteArray(), StandardCharsets.UTF_8);
+		try (PDDocument dark = Loader.loadPDF(download(JsonPath.read(done, "$.downloadUrl")));
+				PDDocument light = Loader.loadPDF(renderedPdf)) {
+			// 한 문장 장: 검은 바탕 덱에서는 두 번째 쪽, @BeforeAll이 만든 흰 바탕 덱에서는 세 번째 쪽이다.
+			BufferedImage darkPage = new PDFRenderer(dark).renderImageWithDPI(1, 36);
+			BufferedImage lightPage = new PDFRenderer(light).renderImageWithDPI(2, 36);
+
+			// 쪽의 네 구석과 가장자리 가운데가 모두 테마의 바탕색이다(쪽 끝까지 칠해졌다. 흰 틈이 없다).
+			assertThat(edgeColors(darkPage)).allSatisfy(color -> assertCloseTo(color, themeColor(css, "DARK", "--slide-bg")));
+			assertThat(edgeColors(lightPage)).allSatisfy(color -> assertCloseTo(color, themeColor(css, "LIGHT", "--slide-bg")));
+			// 형광펜은 두 테마에서 같은 노랑이다. 쪽 가운데 줄 어딘가에 있다.
+			assertThat(hasColor(darkPage, themeColor(css, "DARK", "--slide-mark"))).isTrue();
+			assertThat(hasColor(lightPage, themeColor(css, "LIGHT", "--slide-mark"))).isTrue();
+		}
+	}
+
+	// slide.css의 테마 정의에서 색 하나를 읽는다. 기본 테마(LIGHT)는 `.slide {` 블록이고, 다른 테마는 `.slide[data-theme="이름"] {` 블록이다.
+	private static int themeColor(String css, String theme, String variable) {
+		String selector = theme.equals("LIGHT") ? "\\.slide" : "\\.slide\\[data-theme=\"" + theme + "\"\\]";
+		Matcher matcher = Pattern.compile(selector + "\\s*\\{[^}]*?" + variable + ":\\s*#([0-9a-f]{6})").matcher(css);
+		assertThat(matcher.find()).as("slide.css에 %s 테마의 %s가 있다", theme, variable).isTrue();
+		return Integer.parseInt(matcher.group(1), 16);
+	}
+
+	private static List<Integer> edgeColors(BufferedImage page) {
+		int right = page.getWidth() - 1;
+		int bottom = page.getHeight() - 1;
+		int[][] points = { { 0, 0 }, { right, 0 }, { 0, bottom }, { right, bottom }, { right / 2, 0 }, { right / 2, bottom },
+				{ 0, bottom / 2 }, { right, bottom / 2 } };
+		List<Integer> colors = new ArrayList<>();
+		for (int[] point : points) {
+			colors.add(page.getRGB(point[0], point[1]) & 0xffffff);
+		}
+		return colors;
+	}
+
+	private static boolean hasColor(BufferedImage page, int expected) {
+		for (int y = 0; y < page.getHeight(); y++) {
+			for (int x = 0; x < page.getWidth(); x++) {
+				if (distance(page.getRGB(x, y) & 0xffffff, expected) <= COLOR_TOLERANCE) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// PDF를 그림으로 바꾸면서 색이 한두 단계 달라질 수 있다.
+	static final int COLOR_TOLERANCE = 3;
+
+	private static void assertCloseTo(int actual, int expected) {
+		assertThat(distance(actual, expected)).as("#%06x는 #%06x와 같은 색이다", actual, expected).isLessThanOrEqualTo(COLOR_TOLERANCE);
+	}
+
+	// 두 색의 빨강·초록·파랑 가운데 가장 크게 다른 값.
+	private static int distance(int a, int b) {
+		int max = 0;
+		for (int shift = 0; shift <= 16; shift += 8) {
+			max = Math.max(max, Math.abs(((a >> shift) & 0xff) - ((b >> shift) & 0xff)));
+		}
+		return max;
 	}
 
 	private static long imageId(String imageJson) {

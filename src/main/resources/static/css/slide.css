@@ -1,9 +1,14 @@
 /* 슬라이드 한 장의 모양. slide-render.js가 만든 구조에 입힌다.
-   편집, 전체보기, 재생, 공유 보기가 이 파일 하나를 함께 쓴다(테마 1개: 흰 바탕, 검정 글씨, 노란 형광펜).
+   편집, 전체보기, 재생, 공유 보기, PDF가 이 파일 하나를 함께 쓴다.
+   테마의 색은 바로 아래 두 블록에만 있다. 여기서 값을 바꾸면 모든 화면과 PDF가 함께 바뀐다(docs/spec.md 디자인 규칙의 표).
 
    크기는 전부 cqi(슬라이드 폭의 1%)로 적는다. 슬라이드가 작은 썸네일이든 전체 화면이든 같은 비율로 그려지고,
    JS로 크기를 재거나 확대·축소하지 않는다. 100cqi = 슬라이드 폭, 56.25cqi = 슬라이드 높이. */
 
+/* ── 테마의 색 ──
+   이 블록이 기본 테마(LIGHT, 흰 바탕)다. 다른 테마는 아래에 `.slide[data-theme="이름"]` 블록을 두고 같은 이름의 값을 모두 다시 정한다.
+   덱의 테마는 그리기 모듈(js/slide-render.js)이 틀의 data-theme에 적는다. 표시가 없으면 기본 테마다.
+   글자와 바탕의 명암 대비(4.5:1 이상)와 빠진 값이 없는지는 src/test/js/deck-theme.test.js가 이 값을 읽어서 확인한다. */
 .slide {
 	--slide-bg: #ffffff;
 	--slide-ink: #111111;
@@ -11,6 +16,8 @@
 	--slide-ghost: #9a9a9a; /* 편집 모드의 자리 안내 */
 	--slide-blank: #e6e6e6; /* 빈 이미지 칸 */
 	--slide-mark: #ffe600; /* 노란 형광펜: 한 장에 하나뿐인 강조 */
+	--slide-on-mark: #111111; /* 형광펜 위의 글자 */
+	--slide-edge: transparent; /* 앱 화면에서 슬라이드에 두르는 선(app.css). 흰 바탕은 앱의 어두운 바탕과 구분되어 선이 없다 */
 
 	container-type: inline-size; /* 안쪽의 cqi가 이 틀의 폭을 기준으로 삼는다 */
 	position: relative;
@@ -21,6 +28,18 @@
 	color: var(--slide-ink);
 	font-family: var(--font);
 	text-align: left;
+}
+
+/* 검은 바탕(DARK): 흰 바탕의 바탕과 글자를 맞바꿨다. 색상이 있는 색은 형광펜의 노랑 하나뿐이고 나머지는 회색이다. */
+.slide[data-theme="DARK"] {
+	--slide-bg: #111111;
+	--slide-ink: #ffffff;
+	--slide-sub: #a3a3a3;
+	--slide-ghost: #808080;
+	--slide-blank: #2a2a2a;
+	--slide-mark: #ffe600;
+	--slide-on-mark: #111111; /* 흰 글자를 그대로 노랑 위에 두면 읽히지 않는다(1.3:1) */
+	--slide-edge: #3a3a3a; /* 바탕이 앱 바탕과 거의 같아서 끝을 선으로 보인다 */
 }
 
 .slide__body {
@@ -48,6 +67,7 @@
 .slide .mark {
 	padding: 0 0.12em;
 	background-color: var(--slide-mark);
+	color: var(--slide-on-mark);
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
 }

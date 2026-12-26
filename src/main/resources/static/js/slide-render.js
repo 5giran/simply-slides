@@ -48,12 +48,14 @@ const IMAGE_SLOT_CLASSES = {
  * @param options.lazy true면 이미지를 화면에 가까워질 때 받는다(썸네일, 스크롤 보기의 먼 장)
  * @param options.links true면 출처 표기의 작가 이름과 Pixabay가 누를 수 있는 링크다(공유 보기, PDF).
  *   편집 화면은 슬라이드를 누르면 편집이 열리고 재생은 화면을 눌러 넘기므로 글자만 그린다
+ * @param options.theme 덱의 테마 이름(LIGHT, DARK). 틀의 data-theme에 적기만 하고, 색은 slide.css가 입힌다.
+ *   없으면 표시도 없다(기본 테마로 보인다)
  */
-export function slideTree(slide, { editable = false, images = null, slideVw = 100, lazy = false, links = false } = {}) {
+export function slideTree(slide, { editable = false, images = null, slideVw = 100, lazy = false, links = false, theme = null } = {}) {
 	const content = slide.content ?? {};
 	const draw = LAYOUTS[slide.layout];
 	const body = draw ? draw(content, { editable, images, slideVw, lazy }) : h('div', { class: 'slide__body' });
-	return h('div', { class: 'slide', 'data-layout': slide.layout }, [body, draw && imageCredit(content, images, links)]);
+	return h('div', { class: 'slide', 'data-layout': slide.layout, 'data-theme': theme ?? null }, [body, draw && imageCredit(content, images, links)]);
 }
 
 /**

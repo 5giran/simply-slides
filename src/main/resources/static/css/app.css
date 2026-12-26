@@ -446,6 +446,24 @@ p {
 	pointer-events: none;
 }
 
+/* 테마 고르기: 지금 테마 */
+.theme-choice[aria-pressed="true"] {
+	border-color: var(--accent);
+}
+
+/* ── 슬라이드의 끝 ──
+   바탕이 앱 바탕과 비슷한 테마(검은 바탕)는 슬라이드가 어디서 끝나는지 보이지 않는다. 그런 테마에만 가는 선을 두른다.
+   선의 색은 테마가 정한다(slide.css의 --slide-edge. 흰 바탕은 투명이라 전과 같다).
+   안쪽으로 그리는 outline이라 슬라이드의 크기와 배치는 바뀌지 않는다.
+   한 장씩 보는 재생과 PDF에는 두르지 않는다(발표 화면에는 슬라이드만 있다). */
+.stage__slide > .slide,
+.thumb__slide > .slide,
+.layout-choice__preview > .slide,
+.player__page > .slide {
+	outline: 1px solid var(--slide-edge);
+	outline-offset: -1px;
+}
+
 /* ── 이미지 패널: 출처 버튼 + 이 덱에서 쓴 이미지 ── */
 .image-panel__body,
 .image-panel__group {
@@ -697,6 +715,11 @@ button.image-tile {
 	padding: 0 var(--space-1) var(--space-1);
 	color: var(--text-dim);
 	font-size: 14px;
+}
+
+/* 안내 글이 길어도 버튼(테마, 옮기기 취소)은 줄어들지 않는다. 줄어들면 버튼의 글자가 세로로 꺾인다. */
+.overview__hint .button {
+	flex: none;
 }
 
 .overview__grid {

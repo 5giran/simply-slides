@@ -13,13 +13,13 @@ import { embedPhotos, holdPhotos } from './print-photos.js';
 import { slideTree } from './slide-render.js';
 
 /**
- * 인쇄 화면(트리): 슬라이드 한 장이 한 쪽. 출처 표기는 PDF에서도 눌리는 링크로 그린다.
+ * 인쇄 화면(트리): 슬라이드 한 장이 한 쪽. 덱의 테마로 그린다. 출처 표기는 PDF에서도 눌리는 링크로 그린다.
  * 사진 <img>에는 주소가 없다(data-photo에 떼어 둔다). 화면에 붙인 뒤 embedPhotos가 크기를 골라 JPEG으로 바꿔 넣는다.
  */
 export function printView(deck) {
 	const images = imageMap(deck.images);
 	return holdPhotos(h('ol', { class: 'print' }, deck.slides.map((slide) => (
-		h('li', { class: 'print__page' }, [slideTree(slide, { images, links: true })])
+		h('li', { class: 'print__page' }, [slideTree(slide, { images, theme: deck.theme, links: true })])
 	))));
 }
 

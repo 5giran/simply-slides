@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,16 +74,26 @@ public class DeckService {
 		slides.add(SlideView.of(slideRepository.save(new Slide(deck.getId(), slides.size(), Layout.BACK_COVER,
 				SlideContents.toJson(new SlideContent.BackCover(DEFAULT_CLOSING_MESSAGE, null, null))))));
 
-		DeckView view = new DeckView(deck.getTitle(), deck.getVersion(), deck.getCreatedAt(), deck.getUpdatedAt(),
-				slides, List.of());
+		DeckView view = new DeckView(deck.getTitle(), deck.getTheme(), deck.getVersion(), deck.getCreatedAt(),
+				deck.getUpdatedAt(), slides, List.of());
 		return new CreatedDeck(editToken, shareToken, view);
 	}
 
-	/** 덱 제목을 바꾸고 새 버전을 돌려준다. */
+	/**
+	 * 덱의 제목과 테마 가운데 받은 것만 바꾸고(null이면 그대로 둔다) 새 버전을 돌려준다.
+	 * 테마만 바꿔도 버전이 오른다. 버전이 공유 조회의 ETag이고 PDF의 캐시 키라서,
+	 * 열려 있는 공유 화면이 다음 조회에서 새 테마를 받고 예전 테마로 만든 PDF가 다시 나가지 않는다.
+	 */
 	@Transactional
-	public long rename(long deckId, long expectedVersion, String title) {
+	public long update(long deckId, long expectedVersion, @Nullable String title, @Nullable Theme theme) {
+		// 버전 올리기가 먼저다. 버전이 다르면 여기서 412로 끝나고 아래 UPDATE는 실행되지 않는다.
 		long newVersion = deckVersionUpdater.increase(deckId, expectedVersion);
-		deckRepository.updateTitle(deckId, title);
+		if (title != null) {
+			deckRepository.updateTitle(deckId, title);
+		}
+		if (theme != null) {
+			deckRepository.updateTheme(deckId, theme);
+		}
 		return newVersion;
 	}
 

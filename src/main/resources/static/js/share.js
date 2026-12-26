@@ -51,7 +51,7 @@ async function start() {
 		render();
 		// 종료할 곳이 없으므로 onExit를 주지 않는다(종료 버튼 없음).
 		// 읽는 사람이 눌러 볼 수 있게, 가져온 사진의 출처 표기는 링크로 그린다.
-		openPlayer({ slides: deck.slides, images: imageMap(deck.images), links: true });
+		openPlayer({ slides: deck.slides, images: imageMap(deck.images), theme: deck.theme, links: true });
 	}
 	catch (error) {
 		state.status = error instanceof ApiError && error.status === 404 ? 'not-found' : 'failed';
