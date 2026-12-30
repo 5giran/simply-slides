@@ -18,8 +18,10 @@ import {
 } from './slide-content.js';
 import { openPlayer, stepIndex } from './player.js';
 import { isDeadShareLink, shareLinkChoice } from './share-link.js';
-import { POLISH_TEXT, POLISH_WAIT_MS, canPolish, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
+import { POLISH_TEXT, POLISH_WAIT_MS, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
 import { slideTree } from './slide-render.js';
+import { slideTurner } from './slide-turn.js';
+import { showStagePage, stageView } from './stage.js';
 import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
@@ -49,11 +51,26 @@ let api = editApi(state.token);
 const root = document.getElementById('app');
 
 function render() {
+	turner.cancel();
 	const scrollY = window.scrollY;
 	mount(root, view(state));
 	window.scrollTo(0, scrollY);
 	renderPanel();
 }
+
+// 옆 장으로 넘기기(slide-turn.js). 화면 전체를 다시 그리지 않고 슬라이드와 그 장에 딸린 표시만 바꾼다.
+// 보고 있는 장(state.index)은 새 장이 보이는 순간에 바꾼다. 준비하는 동안 누른 칸이 옆 장의 칸으로 읽히지 않는다.
+const turner = slideTurner({
+	draw: (index) => toDom(slideTree(state.deck.slides[index], drawing({ editable: true }))),
+	show: (index, slide, direction) => {
+		// 준비하는 동안 글자 칸을 눌러 고치기 시작했으면 넘기지 않는다(입력 칸이 사라진다).
+		if (root.querySelector('.slot-input')) {
+			return;
+		}
+		state.index = index;
+		showStagePage(root, { slides: state.deck.slides, index }, slide, direction, drawing());
+	},
+});
 
 function currentSlide() {
 	return state.deck.slides[state.index];
@@ -1399,7 +1416,6 @@ function view({ status, deck, index, view: screen, movingId }) {
 		]);
 	}
 
-	const slide = deck.slides[index];
 	return h('div', {}, [
 		h('header', { class: 'topbar' }, [
 			h('a', { class: 'button', href: '/' }, [icon('home'), h('span', { class: 'button__label' }, ['홈'])]),
@@ -1408,10 +1424,7 @@ function view({ status, deck, index, view: screen, movingId }) {
 		]),
 		screen === 'overview'
 			? overview(deck, index, movingId)
-			: h('main', { class: 'stage' }, [
-				h('div', { class: 'stage__slide' }, [slideTree(slide, drawing({ editable: true }))]),
-				stageCaption(slide, index, deck.slides.length),
-			]),
+			: stageView({ slides: deck.slides, index }, drawing(), { changeLayout: openLayoutChange, polish: openPolish }),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
 		h('nav', { class: 'bottombar' }, [
 			button({ icon: 'grid', label: '전체보기', 'aria-pressed': String(screen === 'overview'), onclick: openOverview }),
@@ -1420,19 +1433,6 @@ function view({ status, deck, index, view: screen, movingId }) {
 			button({ icon: 'play', label: '재생', onclick: play }),
 		]),
 	]);
-}
-
-// 슬라이드 아래 줄: 몇 번째 장인지와 레이아웃 이름. 바꿀 수 있는 레이아웃(강조 4종)이면 이름이 [레이아웃 바꾸기] 버튼이다.
-function stageCaption(slide, index, count) {
-	const name = layoutName(slide.layout);
-	const changeable = layoutChangeTargets(slide.layout).length > 0;
-	return h('p', { class: 'stage__caption' }, changeable
-		? [
-			`${index + 1} / ${count}`,
-			button({ icon: 'layout', label: name, title: '레이아웃 바꾸기', 'aria-label': `${name}, 레이아웃 바꾸기`, onclick: openLayoutChange }),
-			canPolish(slide) && button({ icon: 'polish', label: POLISH_TEXT.open, onclick: openPolish }),
-		]
-		: [`${index + 1} / ${count} · ${name}`]);
 }
 
 // 전체보기: 2열 격자. 썸네일도 같은 그리기 모듈로 그린다.
@@ -1533,10 +1533,10 @@ onLongPress(root, '.thumb[data-slide-id]', (thumb) => openSlideActions(Number(th
 onSwipe(root, '.stage', {
 	enabled: () => !root.querySelector('.slot-input') && !zoomedIn(),
 	swipe: (direction) => {
-		const index = stepIndex(state.index, direction, state.deck.slides.length);
-		if (index !== state.index) {
-			state.index = index;
-			render();
+		const from = turner.target(state.index);
+		const index = stepIndex(from, direction, state.deck.slides.length);
+		if (index !== from) {
+			turner.turn(index, direction);
 		}
 	},
 });
