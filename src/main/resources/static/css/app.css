@@ -136,6 +136,14 @@ p {
 	font: inherit; /* 16px: iOS가 입력 칸에 들어갈 때 화면을 확대하지 않는 크기 */
 }
 
+.input--multiline {
+	display: block;
+	min-height: calc(3lh + var(--space-1) * 2);
+	max-height: 40dvh; /* 글자판이 올라와도 버튼이 화면 안에 남게 */
+	resize: none;
+	field-sizing: content; /* 줄이 늘면 칸도 늘어난다. 모르는 브라우저에서는 세 줄 높이에서 스크롤한다. */
+}
+
 .input--link {
 	resize: none;
 	word-break: break-all;
@@ -340,9 +348,9 @@ p {
 
 /* ── 편집: 가운데 슬라이드(폭에 꽉) ── */
 .stage {
+	position: relative;
 	display: flex;
 	flex-direction: column;
-	justify-content: center;
 	gap: var(--space-1);
 	min-height: calc(100dvh - var(--topbar-height) - var(--bottombar-height) - var(--space-2) - env(safe-area-inset-bottom));
 	padding-bottom: var(--space-2);
@@ -359,8 +367,8 @@ p {
 
 /* 세로 화면에서는 폭에 꽉 차고, 가로로 넓은 화면에서는 높이에 맞춰 줄인다. */
 .stage__slide {
-	width: min(100%, (100dvh - var(--topbar-height) - var(--bottombar-height) - 80px) * 16 / 9);
-	margin: 0 auto;
+	width: min(100%, (100dvh - var(--topbar-height) - var(--bottombar-height) - 136px) * 16 / 9);
+	margin: auto auto 0; /* 아래 줄의 margin-bottom과 함께 슬라이드를 가운데에, 쪽 표시를 맨 아래에 둔다 */
 }
 
 /* 장이 바뀌는 자리(js/slide-turn.js). 새 장과 앞 장을 같은 칸에 겹쳐 두고, 새 장이 넘긴 방향에서 들어와 앞 장을 덮는다. */
@@ -398,12 +406,64 @@ p {
 	justify-content: center;
 	gap: var(--space-1);
 	min-height: 48px;
+	margin-bottom: auto;
 	color: var(--text-dim);
 	font-size: 14px;
 }
 
 .stage__caption > [hidden] {
 	display: none;
+}
+
+/* 쪽 표시: 아래 고정 버튼 바로 위 */
+.stage__pager {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-1);
+	padding: 0 var(--space-2);
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.5;
+}
+
+/* 노랑은 슬라이드의 강조와 주된 버튼에 남겨 둔다. 막대는 흰색이다. */
+.stage__progress {
+	appearance: none;
+	width: 100%;
+	max-width: 480px;
+	height: 4px;
+	border: 0 solid;
+	border-radius: var(--radius);
+	overflow: clip;
+	background: var(--line);
+}
+
+.stage__progress::-webkit-progress-bar {
+	background: transparent;
+}
+
+/* 브라우저마다 이름이 다르다. 한 규칙으로 묶으면 규칙 전체가 무시된다. */
+.stage__progress::-webkit-progress-value {
+	background: var(--text);
+}
+
+.stage__progress::-moz-progress-bar {
+	background: var(--text);
+}
+
+/* 휴대폰을 가로로 든 화면은 낮다. 슬라이드를 줄이는 대신 비어 있는 아래 줄 오른쪽에 쪽 표시를 둔다. */
+@media (max-height: 500px) {
+	.stage__slide {
+		width: min(100%, (100dvh - var(--topbar-height) - var(--bottombar-height) - 80px) * 16 / 9);
+	}
+
+	.stage__pager {
+		position: absolute;
+		right: 0;
+		bottom: var(--space-2);
+		width: 112px;
+	}
 }
 
 /* 편집할 수 있는 칸: 누를 수 있다는 표시 */

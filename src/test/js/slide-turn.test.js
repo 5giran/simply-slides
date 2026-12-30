@@ -3,7 +3,8 @@ import { test } from 'node:test';
 
 import { showPlayerPage } from '../../main/resources/static/js/player.js';
 import { SLIDE_WAIT_MS, imagesReady, replaceSlide, slideTurner } from '../../main/resources/static/js/slide-turn.js';
-import { showStagePage } from '../../main/resources/static/js/stage.js';
+import { showStagePage, stageView } from '../../main/resources/static/js/stage.js';
+import { byClass, texts } from './support.js';
 
 // Issue #98 완료 조건 (docs/acceptance.md "장이 바뀌는 모습").
 
@@ -183,6 +184,7 @@ test('편집 화면은 슬라이드와 아래 줄의 글자만 바꾸고 버튼�
 		'.stage__slide': fakeHost(fakeSlide()),
 		'.stage__preload': { replaceChildren() {} },
 		'.stage__count': { textContent: '' },
+		'.stage__progress': { value: 1 },
 		'.stage__name': { textContent: '', hidden: false },
 		'[data-key="layout"]': layout,
 		'[data-key="polish"]': { hidden: true },
@@ -191,11 +193,22 @@ test('편집 화면은 슬라이드와 아래 줄의 글자만 바꾸고 버튼�
 
 	showStagePage(screen, { slides: SLIDES, index: 1 }, fakeSlide(), 1);
 	assert.equal(parts['.stage__count'].textContent, '2 / 4');
+	assert.equal(parts['.stage__progress'].value, 2);
 	assert.equal(label.textContent, '한 문장');
 	assert.equal(attributes['aria-label'], '한 문장, 레이아웃 바꾸기');
 	assert.deepEqual([parts['.stage__name'].hidden, layout.hidden, parts['[data-key="polish"]'].hidden], [true, false, false]);
 
 	showStagePage(screen, { slides: SLIDES, index: 3 }, fakeSlide(), 1);
-	assert.equal(parts['.stage__name'].textContent, '· 뒷표지');
+	assert.equal(parts['.stage__name'].textContent, '뒷표지');
 	assert.deepEqual([parts['.stage__name'].hidden, layout.hidden, parts['[data-key="polish"]'].hidden], [false, true, true]);
+});
+
+test('쪽 표시는 순서와 진행 막대이고, 슬라이드 아래 줄에는 순서가 없다', () => {
+	const tree = stageView({ slides: SLIDES, index: 2 }, {}, {});
+	const [pager] = byClass(tree, 'stage__pager');
+	const [progress] = byClass(pager, 'stage__progress');
+
+	assert.deepEqual(texts(pager), ['3 / 4']);
+	assert.deepEqual([progress.tag, progress.attrs.value, progress.attrs.max], ['progress', 3, '4']);
+	assert.ok(texts(byClass(tree, 'stage__caption')[0]).every((text) => !text.includes('/')));
 });

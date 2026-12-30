@@ -1,4 +1,4 @@
-// 편집 화면의 가운데: 슬라이드 한 장과 그 아래 줄(몇 번째 장인지, 레이아웃 이름, 글 다듬기).
+// 편집 화면의 가운데: 슬라이드 한 장, 그 아래 줄(레이아웃 이름, 글 다듬기), 고정 버튼 바로 위의 쪽 표시(순서와 진행 막대).
 // 처음 그리기(stageView)와 넘길 때 바꾸기(showStagePage)가 같은 값(page)을 쓴다. 그래서 넘겨서 온 장과 새로 그린 장이 같은 모습이다.
 
 import { h, toDom } from './dom.js';
@@ -39,12 +39,16 @@ export function stageView(state, drawing, actions) {
 	return h('main', { class: 'stage' }, [
 		h('div', { class: 'stage__slide' }, [slideTree(state.slides[state.index], { ...drawing, editable: true })]),
 		h('p', { class: 'stage__caption' }, [
-			h('span', { class: 'stage__count' }, [count]),
-			h('span', { class: 'stage__name', hidden: changeable }, [`· ${name}`]),
+			h('span', { class: 'stage__name', hidden: changeable }, [name]),
 			button({
 				icon: 'layout', label: name, title: '레이아웃 바꾸기', 'aria-label': layoutHint(name), hidden: !changeable, 'data-key': 'layout', onclick: actions.changeLayout,
 			}),
 			button({ icon: 'polish', label: POLISH_TEXT.open, hidden: !polishable, 'data-key': 'polish', onclick: actions.polish }),
+		]),
+		h('div', { class: 'stage__pager' }, [
+			h('span', { class: 'stage__count' }, [count]),
+			// 옆의 글자와 같은 내용이라 읽기 프로그램에는 숨긴다.
+			h('progress', { class: 'stage__progress', max: String(state.slides.length), value: state.index + 1, 'aria-hidden': 'true' }),
 		]),
 		h('div', { class: 'stage__preload', hidden: true, 'aria-hidden': 'true' }, neighborImages(state, drawing)),
 	]);
@@ -55,8 +59,9 @@ export function showStagePage(root, state, slide, direction, drawing = {}) {
 	const { count, name, changeable, polishable } = page(state);
 	replaceSlide(root.querySelector('.stage__slide'), slide, direction);
 	root.querySelector('.stage__count').textContent = count;
+	root.querySelector('.stage__progress').value = state.index + 1;
 	const nameText = root.querySelector('.stage__name');
-	nameText.textContent = `· ${name}`;
+	nameText.textContent = name;
 	nameText.hidden = changeable;
 	const layoutButton = root.querySelector('[data-key="layout"]');
 	layoutButton.querySelector('.button__label').textContent = name;

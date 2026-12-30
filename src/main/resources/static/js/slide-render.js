@@ -13,6 +13,8 @@ import { usedImageIds } from './slide-content.js';
 const TEXT_FIT_STEPS = [20, 60, 140];
 // 큰 숫자는 훨씬 크게 그리므로 단계를 더 촘촘히 나눈다.
 const NUMBER_FIT_STEPS = [4, 8, 16];
+// 사용자가 나눈 줄 수로도 나눈다. 짧은 줄을 여러 개 쓰면 글자 수는 적어도 슬라이드 높이를 넘기 때문이다.
+const LINE_FIT_STEPS = [3, 5, 8];
 
 // 편집 모드에서 비어 있는 선택 칸에 보여 줄 자리 안내.
 const PLACEHOLDERS = {
@@ -20,7 +22,7 @@ const PLACEHOLDERS = {
 	contact: '연락처',
 	role: '역할',
 	caption: '캡션',
-	description: '설명 한 줄',
+	description: '설명',
 };
 
 // 편집 모드에서 사진이 보이지 않는 이미지 칸에 적는 안내.
@@ -82,13 +84,13 @@ const LAYOUTS = {
 	FRONT_COVER: (c, ctx) => body('cover', [
 		backgroundImage(c.image, ctx),
 		textSlot('title', c.title, { class: 'cover__title', emphasis: true, multiline: true, editable: ctx.editable }),
-		textSlot('subtitle', c.subtitle, { class: 'cover__sub', placeholder: PLACEHOLDERS.subtitle, editable: ctx.editable }),
+		textSlot('subtitle', c.subtitle, { class: 'cover__sub', placeholder: PLACEHOLDERS.subtitle, multiline: true, editable: ctx.editable }),
 	]),
 
 	BACK_COVER: (c, ctx) => body('cover', [
 		backgroundImage(c.image, ctx),
 		textSlot('message', c.message, { class: 'cover__title', emphasis: true, multiline: true, editable: ctx.editable }),
-		textSlot('contact', c.contact, { class: 'cover__sub', placeholder: PLACEHOLDERS.contact, editable: ctx.editable }),
+		textSlot('contact', c.contact, { class: 'cover__sub', placeholder: PLACEHOLDERS.contact, multiline: true, editable: ctx.editable }),
 	]),
 
 	TEAM: (c, ctx) => {
@@ -122,7 +124,7 @@ const LAYOUTS = {
 
 	FULL_PHOTO: (c, ctx) => body('full-photo', [
 		imageSlot('full-photo', 'image', c.image, ctx),
-		textSlot('caption', c.caption, { class: 'full-photo__caption', placeholder: PLACEHOLDERS.caption, editable: ctx.editable }),
+		textSlot('caption', c.caption, { class: 'full-photo__caption', placeholder: PLACEHOLDERS.caption, multiline: true, editable: ctx.editable }),
 	]),
 
 	PHOTO_TEXT: (c, ctx) => body('photo-text', [
@@ -134,7 +136,7 @@ const LAYOUTS = {
 
 	BIG_NUMBER: (c, ctx) => body('big-number', [
 		textSlot('number', c.number, { class: 'big-number__number', emphasis: true, fitSteps: NUMBER_FIT_STEPS, editable: ctx.editable }),
-		textSlot('description', c.description, { class: 'big-number__desc', placeholder: PLACEHOLDERS.description, editable: ctx.editable }),
+		textSlot('description', c.description, { class: 'big-number__desc', placeholder: PLACEHOLDERS.description, multiline: true, editable: ctx.editable }),
 	]),
 };
 
@@ -145,7 +147,8 @@ function body(name, children) {
 /**
  * 글자 칸 하나.
  * - 글자는 문자열 자식으로만 넣는다(toDom이 텍스트 노드로 만든다).
- * - emphasis: 이 레이아웃의 강조 칸. 형광펜(mark)을 씌우고 글자 수에 따라 크기 단계(fit-N)를 붙인다.
+ * - emphasis: 이 레이아웃의 강조 칸. 형광펜(mark)을 씌우고 글자 수와 줄 수에 따라 크기 단계(fit-N)를 붙인다.
+ * - multiline: 편집할 때 Enter가 줄바꿈인 칸. 아니면 Enter가 편집을 끝낸다.
  * - 비어 있으면 보기 모드에서는 그리지 않고, 편집 모드에서는 자리 안내를 그린다.
  */
 function textSlot(field, value, options) {
@@ -174,10 +177,13 @@ function textSlot(field, value, options) {
 	return h('p', attrs, [emphasis ? h('span', { class: 'mark' }, [text]) : text]);
 }
 
-/** 글자 수 → 크기 단계(1이 가장 크다). */
+/** 크기 단계(1이 가장 크다). 글자 수로 정한 단계와 줄 수로 정한 단계 가운데 작게 그리는 쪽이다. */
 function fitStep(text, steps) {
-	const length = [...text].length;
-	const step = steps.findIndex((limit) => length <= limit);
+	return Math.max(stepOf([...text].length, steps), stepOf(text.split('\n').length, LINE_FIT_STEPS));
+}
+
+function stepOf(count, steps) {
+	const step = steps.findIndex((limit) => count <= limit);
 	return step === -1 ? steps.length + 1 : step + 1;
 }
 

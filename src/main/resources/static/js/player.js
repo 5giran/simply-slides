@@ -6,7 +6,7 @@ import { h, mount, toDom } from './dom.js';
 import { slideImages, slideTree } from './slide-render.js';
 import { replaceSlide, slideTurner } from './slide-turn.js';
 import { swipeDirection } from './swipe.js';
-import { button } from './ui.js';
+import { button, closeDialog, openDialog } from './ui.js';
 
 // 스크롤 보기에서 시작하는 장의 앞뒤 이만큼은 처음부터 그린다. 그 밖의 장은 화면에 가까워질 때 그린다.
 const EAGER_PAGES = 1;
@@ -16,6 +16,30 @@ const PRELOAD_PAGES = 2;
 /** 장을 delta만큼 넘긴 순서. 첫 장과 마지막 장을 넘어가지 않는다. */
 export function stepIndex(index, delta, count) {
 	return Math.min(Math.max(index + delta, 0), count - 1);
+}
+
+/**
+ * 편집 화면에서 재생을 시작할 장. 첫 장을 보고 있으면 묻지 않는다.
+ *
+ * @param ask 어디부터 볼지 묻는 창(openDialog)
+ * @returns 시작할 장의 순서. 창을 닫았으면 null
+ */
+export async function askStart(index, ask = openDialog) {
+	if (index === 0) {
+		return 0;
+	}
+	const answer = await ask({
+		title: '어디부터 재생할까요?',
+		sheet: true,
+		body: [
+			h('div', { class: 'dialog__list' }, [
+				button({ icon: 'play', label: '처음부터', kind: 'primary', class: 'button--wide', autofocus: true, onclick: (event) => closeDialog(event, 'first') }),
+				button({ icon: 'single', label: '이 장부터', note: `${index + 1}번째 장`, class: 'button--wide', onclick: (event) => closeDialog(event, 'current') }),
+			]),
+		],
+		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
+	});
+	return { first: 0, current: index }[answer] ?? null;
 }
 
 // 한 장씩 보기에서 지금 장에 딸린 것. 처음 그릴 때(playerView)와 넘길 때(showPlayerPage)가 같은 값을 쓴다.
