@@ -279,9 +279,9 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 	});
 
 	// 긋는 동안에는 브라우저가 그 움직임을 스크롤로 가져가지 않게 한다. 길게 누른 손가락은 누르는 순간에
-	// 스크롤이 허락된 자리(touch-action: pan-y)였으므로 CSS만으로는 막을 수 없다.
+	// 스크롤이 허락된 자리(touch-action: pan-y)였으므로 CSS만으로는 막을 수 없다. 두 손가락 확대는 막지 않는다(app.css .is-picking).
 	container.addEventListener('touchmove', (event) => {
-		if (drag !== null && event.cancelable) {
+		if (drag !== null && event.cancelable && event.touches.length === 1) {
 			event.preventDefault();
 		}
 	}, { passive: false });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { emphasisPicker, repaintEmphasis } from '../../main/resources/static/js/emphasis-picker.js';
@@ -55,7 +56,7 @@ function open({ emphasis = { field: 'text', start: 5, end: 9 }, active = true, l
 		},
 		fire: (type, x, y, extra = {}) => {
 			const event = {
-				type, pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0, clientX: x, clientY: y, cancelable: true,
+				type, pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0, clientX: x, clientY: y, cancelable: true, touches: [{}],
 				target: { closest: () => null }, prevented: false, preventDefault() {
 					this.prevented = true;
 				}, ...extra,
@@ -270,6 +271,17 @@ test('긋는 동안에만 브라우저의 스크롤을 막는다', () => {
 	assert.equal(screen.fire('touchmove', 0, 0).prevented, true);
 	screen.fire('pointerup', END_KNOB.x, END_KNOB.y);
 	assert.equal(screen.fire('touchmove', 0, 0).prevented, false);
+});
+
+test('두 손가락으로 벌리는 동작은 막지 않는다(확대한 화면에서 [완료]로 돌아갈 수 있어야 한다)', () => {
+	const screen = open();
+
+	screen.fire('pointerdown', 12, 110);
+	assert.equal(screen.fire('touchmove', 12, 110, { touches: [{}, {}] }).prevented, false);
+	assert.equal(screen.fire('touchmove', 12, 110, { touches: [{}] }).prevented, true);
+
+	const css = readFileSync(new URL('../../main/resources/static/css/app.css', import.meta.url), 'utf8');
+	assert.match(css, /\.is-picking,\n\.is-picking \.stage \{\n\ttouch-action: pinch-zoom;\n\}/);
 });
 
 test('방향키는 한 글자, Shift와 함께면 단어씩 손잡이를 옮긴다', () => {
