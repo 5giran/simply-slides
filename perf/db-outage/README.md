@@ -21,6 +21,6 @@ python3 perf/db-outage/measure.py --label after    # 약 3분. 상한을 넣기 
 docker compose -p simply-slides-drill down -v      # 정리. 이 프로젝트의 볼륨만 지운다
 ```
 
-결과는 `results/{label}.json`에 회차마다 저장한다. `before.json`의 `stop` `inflight`는 멈추는 사이에 실패한 요청을 세지 않던 때의 값이라, 스크립트를 고쳐 다시 잰 `before-inflight-stop.json`을 쓴다.
+결과는 `results/{label}.json`에 회차마다 저장한다. `before.json`의 `stop` `inflight`는 멈추는 사이에 실패한 요청을 세지 않던 때의 값이라, 스크립트를 고쳐 다시 잰 `before-inflight-stop.json`을 쓴다. `after.json`은 지금 값(커넥션 대기 3초), `after-2s.json`은 처음 정했던 2초로 잰 값이다. `server-`로 시작하는 파일은 운영과 같은 사양의 임시 서버에서 쟀다. `server-after.json`은 2초일 때의 값이고, 2초와 3초의 비교는 `server-timeout-2s-vs-3s.json`에 있다.
 
 전체 테스트(`./gradlew build`)와 함께 띄워 두지 않는다. MySQL 컨테이너가 많아지면 Docker VM의 비동기 I/O 한도를 넘겨 새 MySQL이 뜨지 않는다.
