@@ -21,13 +21,13 @@ import { isDeadShareLink, shareLinkChoice } from './share-link.js';
 import { POLISH_TEXT, POLISH_WAIT_MS, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
 import { slideTree } from './slide-render.js';
 import { slideTurner } from './slide-turn.js';
-import { showStagePage, stageView } from './stage.js';
+import { layoutChangeable, showStagePage, showStageTools, stageView, topbar } from './stage.js';
 import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
 } from './stock-photos.js';
 import { onSwipe, zoomedIn } from './swipe.js';
-import { button, closeDialog, confirmDialog, copyLink, icon, inputDialog, inputScale, onLongPress, openDialog, toast } from './ui.js';
+import { button, closeDialog, confirmDialog, copyLink, inputDialog, inputScale, onLongPress, openDialog, toast } from './ui.js';
 
 const state = {
 	token: location.hash.slice(1),
@@ -243,6 +243,8 @@ function finishEditing(slot, slideId, field, value, original) {
 	const sameShape = fresh.querySelectorAll('[data-field]').length === slot.closest('.slide').querySelectorAll('[data-field]').length;
 	if (freshSlot && sameShape) {
 		slot.replaceWith(freshSlot);
+		// 글이 길어지거나 짧아지면 슬라이드 아래의 버튼도 달라진다(글 다듬기).
+		showStageTools(root, slide);
 	}
 	else {
 		// 구성원이나 목차 항목이 빠져 칸 수가 달라졌다.
@@ -261,11 +263,11 @@ function saveContent(slide, content, layout = slide.layout) {
 
 // ── 새 장: 레이아웃 고르기 ──
 
-// "무엇을 강조할까요?" 강조 레이아웃 4개 + 구성원·목차. 사용자는 레이아웃만 고르고, 강조할 칸은 레이아웃이 정한다.
+// "어떤 모양으로 만들까요?" 강조 레이아웃 4개 + 구성원·목차. 강조할 글자는 만든 뒤에 고른다(고르기 전에는 글 전체).
 async function openLayoutPicker() {
 	const choices = (group) => h('div', { class: 'layout-grid' }, LAYOUT_CHOICES.filter((choice) => choice.group === group).map(layoutChoice));
 	const answer = await openDialog({
-		title: '무엇을 강조할까요?',
+		title: '어떤 모양으로 만들까요?',
 		sheet: true,
 		body: [
 			choices('emphasis'),
@@ -314,7 +316,7 @@ async function addSlide(layout, content, position = positionAfter(state.deck.sli
 	}
 }
 
-// ── 레이아웃 바꾸기: 슬라이드 아래의 레이아웃 이름(강조 레이아웃끼리만) ──
+// ── 레이아웃 바꾸기: 위 툴바의 [레이아웃](강조 레이아웃끼리만) ──
 
 // 고르기 → (버려지는 칸이 있으면) 확인 → (필수 글이 비면) 입력 → (필수 사진이 없으면) 이미지 패널 → 저장.
 // 어느 단계에서든 닫으면 바꾸지 않는다. 옮기는 규칙은 slide-content.js의 changeLayout에 있다.
@@ -1422,14 +1424,15 @@ function view({ status, deck, index, view: screen, movingId }) {
 	}
 
 	return h('div', {}, [
-		h('header', { class: 'topbar' }, [
-			h('a', { class: 'button', href: '/' }, [icon('home'), h('span', { class: 'button__label' }, ['홈'])]),
-			button({ icon: 'edit', label: deck.title, class: 'topbar__title', title: '덱 제목 고치기', onclick: renameDeck }),
-			button({ icon: 'export', label: '내보내기', onclick: openExport }),
-		]),
+		topbar({
+			title: deck.title,
+			layout: deck.slides[index].layout,
+			// 전체보기는 장 하나를 보는 화면이 아니라서 레이아웃을 바꾸지 않는다.
+			changeable: screen !== 'overview' && layoutChangeable(deck.slides[index].layout),
+		}, { rename: renameDeck, changeLayout: openLayoutChange, openExport }),
 		screen === 'overview'
 			? overview(deck, index, movingId)
-			: stageView({ slides: deck.slides, index }, drawing(), { changeLayout: openLayoutChange, polish: openPolish }),
+			: stageView({ slides: deck.slides, index }, drawing(), { polish: openPolish }),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
 		h('nav', { class: 'bottombar' }, [
 			button({ icon: 'grid', label: '전체보기', 'aria-pressed': String(screen === 'overview'), onclick: openOverview }),

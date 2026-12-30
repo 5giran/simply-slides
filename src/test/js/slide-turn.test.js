@@ -3,8 +3,8 @@ import { test } from 'node:test';
 
 import { showPlayerPage } from '../../main/resources/static/js/player.js';
 import { SLIDE_WAIT_MS, imagesReady, replaceSlide, slideTurner } from '../../main/resources/static/js/slide-turn.js';
-import { showStagePage, stageView } from '../../main/resources/static/js/stage.js';
-import { byClass, texts } from './support.js';
+import { showStagePage, showStageTools, stageView, topbar } from '../../main/resources/static/js/stage.js';
+import { byClass, elements, texts } from './support.js';
 
 // Issue #98 완료 조건 (docs/acceptance.md "장이 바뀌는 모습").
 
@@ -174,10 +174,9 @@ test('재생 화면은 슬라이드, 순서, 미리 받을 사진만 바꾸고 �
 	assert.equal(parts['[data-key="next"]'].disabled, true);
 });
 
-test('편집 화면은 슬라이드와 아래 줄의 글자만 바꾸고 버튼은 같은 요소로 남긴다', () => {
-	const label = { textContent: '' };
+test('편집 화면은 슬라이드와 그 장에 딸린 버튼의 상태만 바꾸고 버튼은 같은 요소로 남긴다', () => {
 	const attributes = {};
-	const layout = { hidden: true, querySelector: () => label, setAttribute: (name, value) => {
+	const layout = { disabled: true, setAttribute: (name, value) => {
 		attributes[name] = value;
 	} };
 	const parts = {
@@ -185,7 +184,6 @@ test('편집 화면은 슬라이드와 아래 줄의 글자만 바꾸고 버튼�
 		'.stage__preload': { replaceChildren() {} },
 		'.stage__count': { textContent: '' },
 		'.stage__progress': { value: 1 },
-		'.stage__name': { textContent: '', hidden: false },
 		'[data-key="layout"]': layout,
 		'[data-key="polish"]': { hidden: true },
 	};
@@ -194,13 +192,44 @@ test('편집 화면은 슬라이드와 아래 줄의 글자만 바꾸고 버튼�
 	showStagePage(screen, { slides: SLIDES, index: 1 }, fakeSlide(), 1);
 	assert.equal(parts['.stage__count'].textContent, '2 / 4');
 	assert.equal(parts['.stage__progress'].value, 2);
-	assert.equal(label.textContent, '한 문장');
-	assert.equal(attributes['aria-label'], '한 문장, 레이아웃 바꾸기');
-	assert.deepEqual([parts['.stage__name'].hidden, layout.hidden, parts['[data-key="polish"]'].hidden], [true, false, false]);
+	assert.equal(attributes['aria-label'], '레이아웃 바꾸기, 지금은 한 문장');
+	assert.deepEqual([layout.disabled, parts['[data-key="polish"]'].hidden], [false, false]);
 
 	showStagePage(screen, { slides: SLIDES, index: 3 }, fakeSlide(), 1);
-	assert.equal(parts['.stage__name'].textContent, '뒷표지');
-	assert.deepEqual([parts['.stage__name'].hidden, layout.hidden, parts['[data-key="polish"]'].hidden], [false, true, true]);
+	assert.equal(attributes['aria-label'], '레이아웃 바꾸기, 지금은 뒷표지');
+	assert.deepEqual([layout.disabled, parts['[data-key="polish"]'].hidden], [true, true]);
+});
+
+test('글을 고쳐 길어지면 화면 전체를 다시 그리지 않고 [글 다듬기]가 나타난다', () => {
+	const polish = { hidden: true };
+	const screen = fakeScreen({ '[data-key="layout"]': { disabled: false, setAttribute() {} }, '[data-key="polish"]': polish });
+
+	showStageTools(screen, SLIDES[1]);
+	assert.equal(polish.hidden, false);
+	showStageTools(screen, { ...SLIDES[1], content: { text: '짧은 글' } });
+	assert.equal(polish.hidden, true);
+});
+
+test('위 툴바는 홈, 제목, 레이아웃, 내보내기이고 바꿀 수 없는 장에서도 레이아웃의 자리는 그대로다', () => {
+	const actions = { rename() {}, changeLayout() {}, openExport() {} };
+	for (const [layout, changeable] of [['STATEMENT', true], ['BACK_COVER', false], ['STATEMENT', false]]) {
+		const tree = topbar({ title: '분기 보고', layout, changeable }, actions);
+		const buttons = tree.children;
+
+		assert.deepEqual(buttons.map((node) => texts(node).join('')), ['홈', '분기 보고', '레이아웃', '내보내기']);
+		assert.equal(buttons[2].attrs.disabled, !changeable);
+		assert.ok(!buttons[2].attrs.hidden);
+		assert.deepEqual(buttons.slice(1).map((node) => node.attrs.onclick), [actions.rename, actions.changeLayout, actions.openExport]);
+	}
+	const cover = topbar({ title: '분기 보고', layout: 'BACK_COVER', changeable: false }, actions);
+	assert.equal(cover.children[2].attrs['aria-label'], '레이아웃 바꾸기, 지금은 뒷표지');
+});
+
+test('슬라이드 아래 줄에는 레이아웃이 없다', () => {
+	const tree = stageView({ slides: SLIDES, index: 1 }, {}, {});
+
+	assert.equal(elements(tree).some((node) => node.attrs['data-key'] === 'layout'), false);
+	assert.ok(texts(byClass(tree, 'stage__caption')[0]).every((text) => !text.includes('한 문장')));
 });
 
 test('쪽 표시는 순서와 진행 막대이고, 슬라이드 아래 줄에는 순서가 없다', () => {
