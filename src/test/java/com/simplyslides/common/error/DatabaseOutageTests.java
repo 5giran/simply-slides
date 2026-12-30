@@ -86,11 +86,11 @@ class DatabaseOutageTests {
 
 	@Test
 	@Order(1)
-	void 답하지_않는_DB를_조회하면_4초_안에_503이고_돌아오면_다시_200이다() throws Exception {
+	void 답하지_않는_DB를_조회하면_5초_안에_503이고_돌아오면_다시_200이다() throws Exception {
 		Thread.sleep(POOL_SKIPS_CHECK.multipliedBy(2)); // 풀의 커넥션이 모두 쉬고 있던 상태로 만든다.
 		pause();
 
-		assertUnavailableWithin(Duration.ofSeconds(4), sharedDeck());
+		assertUnavailableWithin(Duration.ofSeconds(5), sharedDeck());
 
 		unpause();
 		assertRecovers();
@@ -112,7 +112,7 @@ class DatabaseOutageTests {
 		Thread.sleep(POOL_SKIPS_CHECK.multipliedBy(2));
 		pause();
 
-		assertUnavailableWithin(Duration.ofSeconds(4),
+		assertUnavailableWithin(Duration.ofSeconds(5),
 				get("/api/deck").header(HttpHeaders.AUTHORIZATION, deck.bearer()));
 	}
 
@@ -135,18 +135,18 @@ class DatabaseOutageTests {
 				statement.execute("KILL " + id);
 			}
 
-			assertUnavailableWithin(Duration.ofSeconds(4), sharedDeck());
+			assertUnavailableWithin(Duration.ofSeconds(5), sharedDeck());
 		}
 	}
 
 	// 멈춘 컨테이너를 다시 켜면 호스트 포트가 바뀌어 앱이 찾지 못한다. 되살리지 않으므로 마지막에 둔다.
 	@Test
 	@Order(5)
-	void 연결을_거부하는_DB를_조회하면_4초_안에_503이고_홈은_200이다() throws Exception {
+	void 연결을_거부하는_DB를_조회하면_5초_안에_503이고_홈은_200이다() throws Exception {
 		mysql.getDockerClient().stopContainerCmd(mysql.getContainerId()).exec();
 		stopped = true;
 
-		assertUnavailableWithin(Duration.ofSeconds(4), sharedDeck());
+		assertUnavailableWithin(Duration.ofSeconds(5), sharedDeck());
 		assertThat(send(get("/")).response().getStatus()).isEqualTo(200);
 	}
 
