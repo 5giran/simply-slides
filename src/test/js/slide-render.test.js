@@ -431,6 +431,49 @@ test('강조 글자는 글자 수가 적어도 줄 수가 3줄, 5줄, 8줄을 �
 	assert.deepEqual([1, 3, 4, 5, 6, 8, 9].map(stepOf), [1, 1, 2, 2, 3, 3, 4]);
 });
 
+// ── 강조 고르기 (docs/acceptance.md 2절 "강조 고르기") ──
+
+const PICKED = '메모에서 발표까지 10분';
+const withRange = (start, end, text = PICKED) => ({ text, emphasis: { field: 'text', start, end } });
+
+test('강조 범위가 있으면 그 글자만 칠한다', () => {
+	for (const layout of ['STATEMENT', 'PHOTO_TEXT']) {
+		const tree = slideTree(slide(layout, withRange(5, 9)));
+		const marks = byClass(tree, 'mark');
+
+		assert.deepEqual(texts(tree), ['메모에서 ', '발표까지', ' 10분'], layout);
+		assert.equal(marks.length, 1, layout);
+		assert.deepEqual(texts(marks[0]), ['발표까지'], layout);
+		assert.equal(marks[0].attrs.class, 'mark mark--part', layout);
+	}
+	// 글의 맨 앞이나 맨 뒤를 칠할 때 빈 글자를 만들지 않는다
+	assert.deepEqual(texts(slideTree(slide('STATEMENT', withRange(0, 4)))), ['메모에서', ' 발표까지 10분']);
+});
+
+test('강조 범위가 없거나 글 전체거나 글을 벗어나면 전과 같이 칸 전체를 칠한다', () => {
+	const whole = { tag: 'p', attrs: { class: 'statement__text fit-1' }, children: [{ tag: 'span', attrs: { class: 'mark' }, children: [PICKED] }] };
+	for (const content of [{ text: PICKED }, withRange(0, 13), withRange(5, 99)]) {
+		assert.deepEqual(byClass(slideTree(slide('STATEMENT', content)), 'statement__text'), [whole]);
+	}
+});
+
+test('글자 크기는 강조한 곳과 상관없다', () => {
+	const long = '가나다라 '.repeat(20);
+	const sizeOf = (content) => byClass(slideTree(slide('STATEMENT', content)), 'statement__text')[0].attrs.class;
+
+	assert.equal(sizeOf(withRange(0, 4, long)), sizeOf({ text: long }));
+	assert.match(sizeOf({ text: long }), /fit-3/);
+});
+
+test('data-emphasis는 편집 화면의 강조를 고를 수 있는 칸에만 있다', () => {
+	const found = (layout, options) => elements(slideTree(slide(layout), options)).map((node) => node.attrs['data-emphasis']).filter((name) => name !== undefined);
+
+	for (const layout of Object.keys(FULL)) {
+		assert.deepEqual(found(layout), [], layout);
+		assert.deepEqual(found(layout, { editable: true }), ['STATEMENT', 'PHOTO_TEXT'].includes(layout) ? ['text'] : [], layout);
+	}
+});
+
 test('편집할 때 여러 줄을 받는 칸과 한 줄인 칸', () => {
 	const lines = { multi: new Set(), single: new Set() };
 	for (const layout of Object.keys(FULL)) {

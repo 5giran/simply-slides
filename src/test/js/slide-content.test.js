@@ -225,6 +225,33 @@ test('레이아웃 바꾸기: 모자란 칸을 채우면 서버에 보낼 내용
 	assert.deepEqual(setField(changeLayout('FULL_PHOTO', { image: { imageId: 7 } }, 'STATEMENT').content, 'text', '새 문장'), { text: '새 문장' });
 });
 
+// ── 강조가 따라간다 (docs/acceptance.md 2절 "강조 고르기") ──
+
+const EMPHASIZED = deepFreeze({ text: '메모에서 발표까지 10분', emphasis: { field: 'text', start: 5, end: 9 } });
+
+test('글을 고치면 강조가 따라가고, 강조한 글자가 모두 사라지면 값을 뺀다', () => {
+	assert.deepEqual(setField(EMPHASIZED, 'text', '내 메모에서 발표까지 10분').emphasis, { field: 'text', start: 7, end: 11 });
+	assert.deepEqual(setField(EMPHASIZED, 'text', '메모에서 10분'), { text: '메모에서 10분' });
+	assert.deepEqual(setField(EMPHASIZED, 'text', ''), { text: '' });
+});
+
+test('다른 칸을 고치면 강조는 그대로다', () => {
+	const content = deepFreeze({ title: '제목', ...EMPHASIZED });
+
+	assert.deepEqual(setField(content, 'title', '새 제목'), { ...content, title: '새 제목' });
+});
+
+test('레이아웃 바꾸기: 강조는 글과 함께 옮겨지고, 강조를 고를 수 없는 레이아웃에서는 사라진다', () => {
+	const photo = deepFreeze({ image: { imageId: 7 }, ...EMPHASIZED });
+
+	assert.deepEqual(changeLayout('STATEMENT', EMPHASIZED, 'PHOTO_TEXT').content, EMPHASIZED);
+	assert.deepEqual(changeLayout('PHOTO_TEXT', photo, 'STATEMENT').content, EMPHASIZED);
+	assert.deepEqual(changeLayout('STATEMENT', EMPHASIZED, 'BIG_NUMBER').content, { number: EMPHASIZED.text });
+	assert.deepEqual(changeLayout('PHOTO_TEXT', photo, 'FULL_PHOTO').content, { image: { imageId: 7 }, caption: EMPHASIZED.text });
+	// 강조가 버려지는 것은 확인 창에 알리지 않는다(글은 남는다)
+	assert.deepEqual(changeLayout('STATEMENT', EMPHASIZED, 'BIG_NUMBER').dropped, []);
+});
+
 test('레이아웃 바꾸기: 확인 문장은 빠지는 칸을 적고, 글은 되돌릴 수 없다는 것과 사진은 덱에 남는다는 것을 구분한다', () => {
 	assert.equal(droppedMessage(['설명']), '새 레이아웃에 자리가 없어서 빠지는 칸: 설명. 빠진 글은 되돌릴 수 없어요.');
 	assert.equal(droppedMessage(['사진']), '새 레이아웃에 자리가 없어서 빠지는 칸: 사진. 사진은 "이 덱에서 쓴 이미지"에 남아요.');
