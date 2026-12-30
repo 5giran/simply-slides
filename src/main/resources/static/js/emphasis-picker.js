@@ -37,14 +37,13 @@ const middleOf = (line) => (line.top + line.bottom) / 2;
  *
  * @param options.picking () => { layout, content } | null(고르는 중이 아님. 아무것도 듣지 않는다)
  * @param options.change ({ field, start, end }) => 범위가 바뀔 때마다(UTF-16). 받은 쪽이 내용을 바꾸고 다시 칠한다
- * @param options.moved () => 단어를 눌러 강조를 옮긴 손가락을 뗐을 때
  * @param options.measure (container) => 글자의 자리. 테스트에서는 가짜를 넣는다
  * @returns
  *   - place(): 손잡이를 지금 강조에 맞춘다. 고르는 중이 아니면 숨긴다
  *   - hold(press): 길게 누른 자리의 단어로 옮기고, 떼지 않은 손가락을 이어서 듣는다(ui.js onLongPress의 press)
  *   - cancel(): 끌던 것을 놓는다. 범위는 그대로다
  */
-export function emphasisPicker(container, { picking, change, moved = () => {}, measure = measureLines }) {
+export function emphasisPicker(container, { picking, change, measure = measureLines }) {
 	// 끌고 있는 것. 없으면 null
 	// - 손잡이: { knob: 'start' | 'end', line, steps, dx, dy, word }. steps는 emphasis-drag.js의 끌기 상태, word는 끌지 않고 뗐을 때 옮겨 갈 단어
 	// - 단어: { word, held }. held는 길게 눌러 이미 그 단어로 옮겼는가
@@ -153,7 +152,6 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 		}
 		pick(word.field, word.letters, word);
 		if (pointerId === null) {
-			moved();
 			return;
 		}
 		begin({ word, held: true }, now, { pointerId, x, y });
@@ -259,13 +257,9 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 		const { knob, word, held, dragged, steps, letters, before } = drag;
 		cancel();
 		const adjusted = knob && (dragged || !sameRange(steps.range, fromRange(letters, before)));
-		if (!word || adjusted) {
-			return;
-		}
-		if (!held && !dragged) {
+		if (word && !adjusted && !held && !dragged) {
 			pick(word.field, word.letters, word);
 		}
-		moved();
 	});
 
 	container.addEventListener('pointercancel', (event) => {

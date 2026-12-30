@@ -4,7 +4,6 @@
 
 import { ApiError, editApi, errorMessage, getSharedDeck, imageInUseMessage } from './api.js';
 import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, removeSlide, replaceSlide } from './deck-ops.js';
-import { openThemePicker } from './deck-theme.js';
 import { findDeck, forgetDeck, forgetShareToken, rememberDeck, rememberShareToken, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
 import { emphasisFields, pickedContent, resumePicking, withEmphasis } from './emphasis.js';
@@ -90,7 +89,6 @@ const turner = slideTurner({
 const picker = emphasisPicker(root, {
 	picking: () => state.picking,
 	change: changeEmphasis,
-	moved: noticeOneEmphasis,
 });
 
 function currentSlide() {
@@ -323,16 +321,6 @@ function paintAll() {
 	picker.place();
 }
 
-// 강조를 처음 옮긴 뒤에 한 번만 알린다.
-let oneEmphasisNoticed = false;
-
-function noticeOneEmphasis() {
-	if (!oneEmphasisNoticed) {
-		oneEmphasisNoticed = true;
-		toast('강조는 한 장에 하나예요. 다른 곳을 누르면 옮겨 가요.');
-	}
-}
-
 /** 고르기를 끝낸다. save가 true이고 바뀐 것이 있을 때만 한 번 저장한다. 아니면 들어오기 전의 모습으로 돌아간다. */
 function endPicking(save) {
 	const { picking } = state;
@@ -371,7 +359,7 @@ async function openLayoutPicker() {
 		sheet: true,
 		body: [
 			choices('emphasis'),
-			h('h2', { class: 'dialog__subtitle' }, ['강조 없이 구조를 보여 주는 장']),
+			h('h2', { class: 'dialog__subtitle' }, ['구조']),
 			choices('structure'),
 		],
 		actions: [{ label: '닫기', value: 'close', icon: 'close' }],
@@ -1257,24 +1245,13 @@ async function play() {
 // ── 덱 제목, 내보내기 ──
 
 async function renameDeck() {
-	const title = await inputDialog({ title: '덱 제목', label: '목록에 보이는 제목이에요', value: state.deck.title, maxlength: '200' });
+	const title = await inputDialog({ title: '덱 제목', label: '제목', value: state.deck.title, maxlength: '200' });
 	if (title === null || title === state.deck.title) {
 		return;
 	}
 	state.deck.title = title;
 	render();
 	mutate((etag) => api.renameDeck(etag, title), () => rememberDeck({ editToken: state.token, title }));
-}
-
-// 테마: 전체보기에서 고른다. 덱 하나에 하나라서 모든 장이 함께 바뀐다(목록과 고르기 창은 deck-theme.js).
-async function changeTheme() {
-	const theme = await openThemePicker(state.deck);
-	if (theme === null) {
-		return;
-	}
-	state.deck.theme = theme;
-	render();
-	mutate((etag) => api.changeTheme(etag, theme));
 }
 
 function editLink() {
@@ -1293,7 +1270,7 @@ async function openExport() {
 		body: [
 			h('div', { class: 'dialog__list' }, [
 				shareLinkButton(shareToken),
-				button({ icon: 'file', label: 'PDF', note: '지금 내용으로 만들어요', class: 'button--wide', onclick: (event) => closeDialog(event, 'pdf') }),
+				button({ icon: 'file', label: 'PDF', class: 'button--wide', onclick: (event) => closeDialog(event, 'pdf') }),
 				button({ icon: 'copy', label: '편집 링크 복사', class: 'button--wide', onclick: (event) => copyLink(editLink(), '편집 링크', event.currentTarget) }),
 				button({ icon: 'refresh', label: '편집 링크 새로 만들기', class: 'button--wide', onclick: (event) => closeDialog(event, 'rotate') }),
 			]),
@@ -1551,10 +1528,9 @@ function overview(deck, index, movingId) {
 	const moving = movingId !== null;
 	const cells = moving ? moveCells(deck.slides, movingId) : deck.slides.map((slide) => ({ slide }));
 	return h('main', { class: 'overview' }, [
-		h('p', { class: 'overview__hint' }, [
-			moving ? '들어갈 자리를 눌러 주세요.' : '누르면 그 장으로 가요. 길게 누르면 옮기거나 지울 수 있어요.',
-			moving && button({ icon: 'close', label: '옮기기 취소', onclick: cancelMove }),
-			!moving && button({ icon: 'theme', label: '테마', onclick: changeTheme }),
+		moving && h('p', { class: 'overview__hint' }, [
+			'들어갈 자리를 눌러 주세요.',
+			button({ icon: 'close', label: '옮기기 취소', onclick: cancelMove }),
 		]),
 		h('ol', { class: 'overview__grid' }, cells.map((cell) => h('li', {}, [
 			cell.slot ? slotCell(cell) : thumbnail(cell.slide, cell.slide.id === deck.slides[index].id, moving),

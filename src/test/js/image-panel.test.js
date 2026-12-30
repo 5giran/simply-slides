@@ -184,13 +184,13 @@ test('칸에 사진이 있으면 표시 방식을 고를 수 있고, 지금 값�
 	assert.deepEqual(byClass(tree, 'image-tile').map((tile) => tile.attrs['aria-pressed']), ['false', 'true']);
 });
 
-test('기준점 버튼은 없다. 보일 위치는 미리보기의 사진을 끌어서 정하고, 그 방법을 글자로 알려 준다', () => {
+test('기준점 버튼은 없다. 보일 위치는 미리보기의 사진을 끌어서 정하고, 조작법을 글로 설명하지 않는다', () => {
 	const tree = imagePanelView(model({ slide: slideOf('FULL_PHOTO', { image: { imageId: 1 } }), field: 'image' }), actions);
 
 	for (const name of ['위', '가운데', '아래', '왼쪽', '오른쪽']) {
 		assert.equal(buttonOf(tree, name), undefined, name);
 	}
-	assert.ok(texts(tree).includes('미리보기의 사진을 끌어 옮기고, 두 손가락으로 벌려 확대할 수 있어요.'));
+	assert.equal(texts(tree).some((text) => text.includes('끌어') || text.includes('두 손가락')), false);
 });
 
 test('채우기인 칸의 미리보기는 끌 수 있다: 표시가 붙고, 키보드로 포커스가 가고, 다시 그려도 포커스를 돌려받는다', () => {
@@ -361,16 +361,15 @@ test('조용히 지울 것은 실패했고 어느 장도 쓰지 않는 이미지
 	assert.deepEqual(unusedFailures(images, slides), [2]);
 });
 
-test('사진 칸에는 길게 눌러 지울 이미지의 ID가 적혀 있고, 지우는 방법을 글자로 알려 준다', () => {
+test('사진 칸에는 길게 눌러 지울 이미지의 ID가 적혀 있고, 조작법을 글로 설명하지 않는다', () => {
 	const tree = imagePanelView(model(), actions);
 
 	assert.deepEqual(byClass(tree, 'image-tile').map((tile) => tile.attrs['data-image-id']), ['2', '1']);
-	assert.ok(texts(tree).some((text) => text.includes('길게 누르면 지울 수 있어요')));
+	assert.equal(texts(tree).some((text) => text.includes('길게 누르면')), false);
 });
 
-test('지울 사진이 없으면 지우는 방법도 보여 주지 않고, 누를 수 없는 칸에는 ID를 적지 않는다', () => {
+test('누를 수 없는 칸에는 ID를 적지 않는다', () => {
 	const tree = imagePanelView(model({ images: [{ id: 3, status: 'PROCESSING' }] }), actions);
 
-	assert.equal(texts(tree).some((text) => text.includes('길게 누르면')), false);
 	assert.deepEqual(byClass(tree, 'image-tile').map((tile) => tile.attrs['data-image-id']), [undefined]);
 });

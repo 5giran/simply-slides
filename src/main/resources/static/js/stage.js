@@ -95,7 +95,8 @@ export function stageView(state, drawing, actions) {
 			]),
 			button({ icon: 'polish', label: POLISH_TEXT.open, hidden: !canPolish(slide), 'data-key': 'polish', onclick: actions.polish }),
 		]),
-		h('p', { class: 'stage__caption', 'data-mode': 'pick', hidden: true }, ['단어를 누르고, 파란 손잡이로 범위를 맞춰요.']),
+		// 강조를 고르는 동안의 빈 줄. 높이가 같아야 들어가고 나올 때 슬라이드가 움직이지 않는다.
+		h('div', { class: 'stage__caption', 'data-mode': 'pick', hidden: true }),
 		h('div', { class: 'stage__pager' }, [
 			h('span', { class: 'stage__count' }, [pageCount(state)]),
 			// 옆의 글자와 같은 내용이라 읽기 프로그램에는 숨긴다.
