@@ -104,7 +104,7 @@ class LayoutRulesTests {
 		SlideContent content = SlideContents.parse(Layout.STATEMENT,
 				JSON.readTree("{\"text\": \"" + sentence + "\"}"));
 
-		assertThat(content).isEqualTo(new SlideContent.Statement(sentence));
+		assertThat(content).isEqualTo(new SlideContent.Statement(sentence, null));
 	}
 
 	@ParameterizedTest(name = "영역 {0} 은 거부")
@@ -136,6 +136,82 @@ class LayoutRulesTests {
 				JSON.readTree("{\"text\": \"한 문장\", \"caption\": \"예전 레이아웃의 캡션\"}"));
 
 		assertThat(SlideContents.toJson(content)).isEqualTo("{\"text\":\"한 문장\"}");
+	}
+
+	// ── 강조 고르기 (docs/acceptance.md 2절 "강조 고르기") ──
+
+	@ParameterizedTest(name = "강조 {0} 은 {1} {2}")
+	@CsvSource(delimiter = '|', textBlock = """
+			{"field": "caption", "start": 0, "end": 1}  | emphasis.field | UNKNOWN
+			{"start": 0, "end": 1}                      | emphasis.field | UNKNOWN
+			{"field": "text", "start": 0}               | emphasis       | OUT_OF_RANGE
+			{"field": "text", "start": -1, "end": 2}    | emphasis       | OUT_OF_RANGE
+			{"field": "text", "start": 2, "end": 2}     | emphasis       | OUT_OF_RANGE
+			{"field": "text", "start": 0, "end": 99}    | emphasis       | OUT_OF_RANGE
+			{"field": "text", "start": 2, "end": 3}     | emphasis       | OUT_OF_RANGE
+			{"field": "text", "start": 3, "end": 4}     | emphasis       | OUT_OF_RANGE
+			{"field": "text", "start": 4, "end": 7}     | emphasis       | OUT_OF_RANGE
+			""")
+	void 강조_범위가_글을_벗어나거나_빈칸뿐이거나_글자를_자르면_거부한다(String emphasis, String field, String reason) {
+		// 글: 0매 1출 2빈칸 3~4그림글자(UTF-16 두 칸) 5빈칸 6증 7가
+		ApiException rejected = rejected(Layout.STATEMENT, "{\"text\": \"매출 😀 증가\", \"emphasis\": " + emphasis + "}");
+
+		assertThat(rejected.getErrorCode()).isEqualTo(ErrorCode.LAYOUT_RULE_VIOLATION);
+		assertThat(rejected.getViolations()).containsExactly(new Violation(field, reason));
+	}
+
+	@ParameterizedTest(name = "강조 {0} 은 통과")
+	@CsvSource(delimiter = '|', textBlock = """
+			null
+			{"field": "text", "start": 0, "end": 2}
+			{"field": "text", "start": 3, "end": 5}
+			{"field": "text", "start": 0, "end": 8}
+			""")
+	void 강조가_없거나_범위가_맞으면_통과한다(String emphasis) {
+		String text = "\"text\": \"매출 😀 증가\", \"emphasis\": " + emphasis;
+
+		assertAccepted(Layout.STATEMENT, "{" + text + "}");
+		assertAccepted(Layout.PHOTO_TEXT, "{\"image\": " + IMAGE + ", " + text + "}");
+	}
+
+	@Test
+	void 사진과_글의_강조도_범위를_검사한다() {
+		assertThat(rejected(Layout.PHOTO_TEXT, "{\"image\": " + IMAGE
+				+ ", \"text\": \"매출\", \"emphasis\": {\"field\": \"image\", \"start\": 0, \"end\": 1}}").getViolations())
+			.containsExactly(new Violation("emphasis.field", "UNKNOWN"));
+	}
+
+	@Test
+	void 필수_글이_비면_강조는_따로_알리지_않는다() {
+		String emphasis = "\"emphasis\": {\"field\": \"text\", \"start\": 0, \"end\": 1}";
+
+		assertThat(rejected(Layout.STATEMENT, "{\"text\": \" \", " + emphasis + "}").getViolations())
+			.containsExactly(new Violation("text", "REQUIRED"));
+		assertThat(rejected(Layout.STATEMENT, "{" + emphasis + "}").getViolations())
+			.containsExactly(new Violation("text", "REQUIRED"));
+	}
+
+	@Test
+	void 강조가_배열이면_VALIDATION_FAILED다() {
+		assertThat(rejected(Layout.STATEMENT, "{\"text\": \"매출\", \"emphasis\": [0, 1]}").getErrorCode())
+			.isEqualTo(ErrorCode.VALIDATION_FAILED);
+	}
+
+	@Test
+	void 강조는_저장할_JSON에_그대로_들어간다() {
+		SlideContent content = SlideContents.parse(Layout.STATEMENT,
+				JSON.readTree("{\"text\": \"매출 증가\", \"emphasis\": {\"field\": \"text\", \"start\": 0, \"end\": 2}}"));
+
+		assertThat(SlideContents.toJson(content))
+			.isEqualTo("{\"text\":\"매출 증가\",\"emphasis\":{\"field\":\"text\",\"start\":0,\"end\":2}}");
+	}
+
+	@Test
+	void 강조를_고를_수_없는_레이아웃은_강조를_버린다() {
+		SlideContent content = SlideContents.parse(Layout.BIG_NUMBER,
+				JSON.readTree("{\"number\": \"42%\", \"emphasis\": {\"field\": \"number\", \"start\": 0, \"end\": 1}}"));
+
+		assertThat(SlideContents.toJson(content)).isEqualTo("{\"number\":\"42%\"}");
 	}
 
 	@Test

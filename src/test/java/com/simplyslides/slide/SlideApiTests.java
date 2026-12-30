@@ -89,6 +89,28 @@ class SlideApiTests {
 			.andExpect(status().isCreated());
 	}
 
+	// Issue #110: 강조할 글자 범위(docs/acceptance.md 2절 "강조 고르기"). 인쇄용 조회는 PdfApiTests에 있다.
+	@Test
+	void 강조를_넣어_저장하면_편집_조회와_공유_조회에_같은_값이_온다() throws Exception {
+		TestDeck deck = api.createDeck();
+		long slideId = api.addStatement(deck, "발표까지 10분");
+
+		mockMvc.perform(authorized(put("/api/deck/slides/" + slideId), deck).content("""
+				{"layout": "STATEMENT", "content": {"text": "발표까지 10분", "emphasis": {"field": "text", "start": 0, "end": 2}}}
+				"""))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content.emphasis.end").value(2));
+
+		for (MockHttpServletRequestBuilder read : List.of(
+				get("/api/deck").header(HttpHeaders.AUTHORIZATION, deck.bearer()), get("/api/p/" + deck.shareToken()))) {
+			mockMvc.perform(read)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.slides[1].content.emphasis.field").value("text"))
+				.andExpect(jsonPath("$.slides[1].content.emphasis.start").value(0))
+				.andExpect(jsonPath("$.slides[1].content.emphasis.end").value(2));
+		}
+	}
+
 	@Test
 	void 넣을_자리를_생략하면_뒷표지_바로_앞에_들어가고_뒷표지는_계속_마지막이다() throws Exception {
 		TestDeck deck = api.createDeck();

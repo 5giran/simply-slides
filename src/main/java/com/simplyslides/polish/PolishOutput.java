@@ -99,7 +99,7 @@ final class PolishOutput {
 				violations.add(at + ": NEW_NUMBER");
 			}
 			// 첫 장은 원래 장에서 글만 바꾼 것이고, 둘째 장은 한 문장이다.
-			SlideContent content = i == 0 ? target.withText(text) : new Statement(text);
+			SlideContent content = i == 0 ? target.withText(text) : new Statement(text, null);
 			Layout layout = i == 0 ? target.layout() : Layout.STATEMENT;
 			try {
 				// 슬라이드 수정·추가 API가 저장하기 전에 하는 검사와 같다. 여기서 통과한 장은 그 API도 받는다.

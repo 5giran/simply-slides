@@ -2,6 +2,8 @@ package com.simplyslides.slide;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import com.simplyslides.common.error.ApiException;
 import com.simplyslides.common.error.ErrorCode;
@@ -10,6 +12,7 @@ import com.simplyslides.slide.ImageSlot.Crop;
 import com.simplyslides.slide.SlideContent.Agenda;
 import com.simplyslides.slide.SlideContent.BackCover;
 import com.simplyslides.slide.SlideContent.BigNumber;
+import com.simplyslides.slide.SlideContent.Emphasis;
 import com.simplyslides.slide.SlideContent.FrontCover;
 import com.simplyslides.slide.SlideContent.FullPhoto;
 import com.simplyslides.slide.SlideContent.PhotoText;
@@ -18,7 +21,7 @@ import com.simplyslides.slide.SlideContent.Team;
 
 /**
  * 레이아웃 규칙. "한 페이지에 강조 하나"를 서버가 강제하는 곳이다.
- * 레이아웃이 강조를 정하므로 검증은 "필수 칸이 찼나"로 끝난다. 글자 수는 규칙으로 막지 않는다.
+ * 검증은 "필수 칸이 찼나"와, 만든 사람이 강조할 글자를 고른 경우 "그 범위가 글 안에 있나"다. 글자 수는 규칙으로 막지 않는다.
  * DB 없이 내용만 보고 판단한다. 이미지가 이 덱의 것인지는 SlideService가 따로 확인한다.
  */
 public final class LayoutRules {
@@ -30,6 +33,10 @@ public final class LayoutRules {
 	private static final String REQUIRED = "REQUIRED";
 
 	private static final String TOO_MANY = "TOO_MANY";
+
+	private static final String UNKNOWN = "UNKNOWN";
+
+	private static final String OUT_OF_RANGE = "OUT_OF_RANGE";
 
 	// 어긴 칸을 모아 한 번에 알려 준다.
 	private final List<Violation> violations = new ArrayList<>();
@@ -52,16 +59,20 @@ public final class LayoutRules {
 			}
 			case Team c -> rules.members(c.members());
 			case Agenda c -> rules.items(c.items());
-			case Statement c -> rules.required("text", c.text());
+			case Statement c -> {
+				rules.required("text", c.text());
+				rules.emphasis(c.emphasis(), Map.of("text", Objects.requireNonNullElse(c.text(), "")));
+			}
 			case FullPhoto c -> rules.requiredImage("image", c.image());
 			case PhotoText c -> {
 				rules.requiredImage("image", c.image());
 				rules.required("text", c.text());
+				rules.emphasis(c.emphasis(), Map.of("text", Objects.requireNonNullElse(c.text(), "")));
 			}
 			case BigNumber c -> rules.required("number", c.number());
 		}
 		if (!rules.violations.isEmpty()) {
-			throw new ApiException(ErrorCode.LAYOUT_RULE_VIOLATION, "레이아웃의 필수 칸이 비어 있거나 개수가 맞지 않습니다.",
+			throw new ApiException(ErrorCode.LAYOUT_RULE_VIOLATION, "레이아웃의 필수 칸이 비어 있거나, 개수나 강조 범위가 맞지 않습니다.",
 					rules.violations);
 		}
 	}
@@ -127,6 +138,37 @@ public final class LayoutRules {
 		for (int i = 0; i < items.size(); i++) {
 			required("items[" + i + "]", items.get(i));
 		}
+	}
+
+	// 강조할 글자 범위. texts는 강조를 고를 수 있는 글 칸(칸 이름 → 글)이다.
+	private void emphasis(Emphasis emphasis, Map<String, String> texts) {
+		if (emphasis == null) {
+			return;
+		}
+		if (emphasis.field() == null || !texts.containsKey(emphasis.field())) {
+			violations.add(new Violation("emphasis.field", UNKNOWN));
+			return;
+		}
+		String text = texts.get(emphasis.field());
+		// 글이 비었으면 required가 이미 알렸다. 범위까지 틀렸다고 하지 않는다.
+		if (!text.isBlank() && !isInsideText(emphasis, text)) {
+			violations.add(new Violation("emphasis", OUT_OF_RANGE));
+		}
+	}
+
+	// 범위가 글 안에 있고, 빈칸뿐이 아니고, 그림 글자처럼 UTF-16 두 칸을 쓰는 글자의 가운데를 자르지 않는다.
+	private static boolean isInsideText(Emphasis emphasis, String text) {
+		if (emphasis.start() == null || emphasis.end() == null) {
+			return false;
+		}
+		int start = emphasis.start();
+		int end = emphasis.end();
+		return start >= 0 && start < end && end <= text.length() && !splitsLetter(text, start) && !splitsLetter(text, end)
+				&& !text.substring(start, end).isBlank();
+	}
+
+	private static boolean splitsLetter(String text, int index) {
+		return index > 0 && index < text.length() && Character.isSurrogatePair(text.charAt(index - 1), text.charAt(index));
 	}
 
 	// 영역이 원본 이미지 안에 있는가: 네 값이 모두 있고 0~1이며, 넓이가 있고, 오른쪽·아래 끝이 1을 넘지 않는다.

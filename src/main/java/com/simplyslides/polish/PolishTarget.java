@@ -45,11 +45,11 @@ record PolishTarget(Layout layout, SlideContent content, String text) {
 		return new PolishTarget(slide.getLayout(), content, text);
 	}
 
-	/** 같은 레이아웃이고 글만 바꾼 내용. 사진+글의 사진(고른 영역 포함)은 그대로다. */
+	/** 같은 레이아웃이고 글만 바꾼 내용. 사진+글의 사진(고른 영역 포함)은 그대로다. 새로 쓴 글이라 강조는 글 전체로 돌아간다. */
 	SlideContent withText(String newText) {
 		return switch (content) {
-			case Statement statement -> new Statement(newText);
-			case PhotoText photoText -> new PhotoText(photoText.image(), newText);
+			case Statement statement -> new Statement(newText, null);
+			case PhotoText photoText -> new PhotoText(photoText.image(), newText, null);
 			default -> throw new IllegalStateException("글 다듬기의 대상이 아닌 내용: " + layout);
 		};
 	}
