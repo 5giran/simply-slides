@@ -138,7 +138,7 @@ export function searchMessage(stock) {
 		return null;
 	}
 	if (stock.page === 0) {
-		return '찾을 사진을 검색해 보세요. 한글과 영어 모두 돼요.';
+		return null; // 아직 검색하지 않았다
 	}
 	if (stock.photos.length === 0) {
 		return `"${stock.query}"에 맞는 사진이 없어요. 검색어를 바꿔 보세요.`;

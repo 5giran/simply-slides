@@ -119,8 +119,6 @@ function library(tiles, notices, slot, actions) {
 	return [
 		notices.length > 0 && h('ul', { class: 'image-notices' }, notices.map((message) => h('li', { class: 'image-notice' }, [message]))),
 		h('h2', { class: 'dialog__subtitle' }, ['이 덱에서 쓴 이미지']),
-		// 숨은 조작(길게 누르기)은 글자로 알려 준다. 지울 수 있는 사진이 있을 때만 보인다.
-		tiles.some((tile) => tile.image) && h('p', { class: 'image-panel__label' }, ['사진을 길게 누르면 지울 수 있어요.']),
 		tiles.length === 0
 			? h('p', { class: 'empty' }, ['아직 올린 사진이 없어요.'])
 			: h('ul', { class: 'image-grid' }, tiles.map((tile) => h('li', {}, [tile.image ? imageTile(tile, slot, actions) : statusTile(tile)]))),
@@ -181,8 +179,6 @@ function adjustment(slide, kind, slot, field, byId, movable, theme, actions) {
 				'data-crop-surface': true,
 			}, [markCropTarget(preview, field)])
 			: h('div', { class: 'image-panel__preview', 'aria-hidden': 'true' }, [preview]),
-		// 숨은 조작(끌기, 벌리기)은 글자로 알려 준다.
-		movable && h('p', { class: 'image-panel__label' }, ['미리보기의 사진을 끌어 옮기고, 두 손가락으로 벌려 확대할 수 있어요.']),
 		// 구성원 사진은 채우기 고정이라 표시 방식을 고르지 않는다.
 		kind !== 'member' && h('div', { class: 'button-row', role: 'group', 'aria-label': '표시 방식' }, [
 			button({ icon: 'cover', label: '채우기', 'aria-pressed': String(!contain), 'data-key': 'fit-cover', onclick: () => actions.setFit('COVER') }),

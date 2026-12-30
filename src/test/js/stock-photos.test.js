@@ -128,9 +128,12 @@ test('가져온 사진의 기록(사진 ID → 덱 이미지 ID)은 검색을 �
 
 // ── 상태별 문장 ──
 
+test('검색하기 전에는 문장이 없다', () => {
+	assert.equal(searchMessage(newStockState()), null);
+});
+
 test('검색 상태마다 다른 문장을 고른다', () => {
 	const messages = {
-		before: searchMessage(newStockState()),
 		loading: searchMessage(searchStarted(newStockState(), 'cat')),
 		unavailable: searchMessage(searched('cat', { available: false, photos: [] })),
 		empty: searchMessage(searched('cat', { available: true, photos: [] })),
@@ -142,7 +145,6 @@ test('검색 상태마다 다른 문장을 고른다', () => {
 
 	assert.equal(new Set(Object.values(messages)).size, Object.keys(messages).length, '문장이 서로 다르다');
 	Object.values(messages).forEach(noCode);
-	assert.match(messages.before, /한글과 영어/);
 	assert.match(messages.unavailable, /지금은 .*검색할 수 없어요.*올려/);
 	assert.match(messages.empty, /"cat"에 맞는 사진이 없어요.*검색어를 바꿔/);
 	assert.match(messages.rateLimited, /12초 뒤에 다시 검색/);

@@ -28,7 +28,7 @@ function view({ decks }) {
 		h('main', { class: 'page' }, [
 			h('p', { class: 'page__lead' }, ['이 기기에서 만들거나 연 발표자료']),
 			decks.length === 0
-				? h('p', { class: 'empty' }, ['아직 발표자료가 없어요. 아래에서 새로 만들거나 써 둔 메모로 시작할 수 있어요.'])
+				? h('p', { class: 'empty' }, ['아직 발표자료가 없어요.'])
 				: h('ul', { class: 'deck-list' }, decks.map(deckRow)),
 		]),
 		h('nav', { class: 'bottombar' }, [

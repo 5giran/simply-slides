@@ -41,7 +41,7 @@ function open({ emphasis = { field: 'text', start: 5, end: 9 }, active = true, l
 	const listeners = {};
 	const parts = {};
 	const screen = {
-		changes: [], captured: [], moved: 0, active,
+		changes: [], captured: [], active,
 		now: { layout: 'STATEMENT', content: emphasis ? { text: TEXT, emphasis } : { text: TEXT } },
 		part: (selector) => {
 			if (!parts[selector]) {
@@ -77,9 +77,6 @@ function open({ emphasis = { field: 'text', start: 5, end: 9 }, active = true, l
 			screen.changes.push(range);
 			screen.now = { ...screen.now, content: withEmphasis('STATEMENT', screen.now.content, range) };
 		},
-		moved: () => {
-			screen.moved += 1;
-		},
 		measure: () => lines,
 	});
 	return screen;
@@ -91,7 +88,6 @@ test('단어를 누르면 강조가 그 단어로 옮겨 간다', () => {
 	screen.fire('pointerdown', 12, 110);
 	screen.fire('pointerup', 12, 110);
 	assert.deepEqual(screen.range(), [0, 4]);
-	assert.equal(screen.moved, 1);
 
 	// 띄어쓰기 자리(9번째 글자)를 누르면 앞 단어 하나다
 	const spaced = open({ emphasis: { field: 'text', start: 0, end: 4 } });
@@ -124,7 +120,6 @@ test('손잡이를 끌면 범위가 바뀌고, 손가락과 글자의 거리를 
 	screen.fire('pointerup', END_KNOB.x - 10, y);
 	assert.deepEqual(screen.range(), [5, 8]);
 	assert.deepEqual(screen.captured, [1]);
-	assert.equal(screen.moved, 0, '손잡이로 맞춘 것은 옮긴 것이 아니다');
 });
 
 test('시작 손잡이는 앞쪽 끝을 옮긴다', () => {
@@ -192,7 +187,6 @@ test('길게 누른 손가락을 떼지 않고 그으면 단어씩 넓어진다'
 	assert.deepEqual(screen.range(), [0, 9], '누른 단어는 늘 들어 있다');
 	screen.fire('pointerup', 20, 110);
 	assert.deepEqual(screen.range(), [0, 9]);
-	assert.equal(screen.moved, 1);
 
 	screen.fire('pointermove', 112, 110);
 	assert.deepEqual(screen.range(), [0, 9], '뗀 뒤에는 따라가지 않는다');
@@ -206,7 +200,6 @@ test('마우스 오른쪽 버튼(손가락이 없음)은 단어만 옮기고 끌
 
 	assert.deepEqual(screen.range(), [0, 4]);
 	assert.deepEqual(screen.captured, []);
-	assert.equal(screen.moved, 1);
 });
 
 test('브라우저가 동작을 가져가면(pointercancel) 끌기 전의 범위로 되돌린다', () => {
@@ -220,7 +213,6 @@ test('브라우저가 동작을 가져가면(pointercancel) 끌기 전의 범위
 	held.picker.hold({ pointerId: 1, x: 65, y: 110 });
 	held.fire('pointercancel', 65, 110);
 	assert.deepEqual(held.now.content, { text: TEXT });
-	assert.equal(held.moved, 0);
 });
 
 test('cancel은 끌던 것을 놓고 범위는 그대로 둔다', () => {

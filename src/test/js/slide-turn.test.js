@@ -259,6 +259,13 @@ test('고르는 화면으로 들어가고 나올 때 두 모양의 막대를 숨
 	assert.deepEqual([bars[0].hidden, bars[1].hidden, classes['is-picking']], [false, true, false]);
 });
 
+test('강조를 고르는 동안 슬라이드 아래 줄은 자리만 지키고 글자가 없다', () => {
+	const rows = byClass(stageView({ slides: SLIDES, index: 1 }, {}, {}), 'stage__caption');
+
+	assert.deepEqual(rows.map((row) => row.attrs['data-mode']), ['edit', 'pick']);
+	assert.deepEqual(texts(rows[1]), []);
+});
+
 test('슬라이드 아래 줄에는 레이아웃이 없다', () => {
 	const tree = stageView({ slides: SLIDES, index: 1 }, {}, {});
 

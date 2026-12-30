@@ -108,7 +108,7 @@ test('창에는 보내기 전부터 외부 AI 서비스 안내와 지금 글이 
 	const all = texts(tree);
 
 	assert.ok(all.includes('제안을 받을 때 이 장의 글이 외부 AI 서비스(OpenAI)로 전송돼요.'));
-	assert.ok(all.includes('글을 줄이거나 두 장으로 나누자고 제안해요. 받아들이기 전에는 아무것도 바뀌지 않아요.'));
+	assert.ok(all.includes('글을 줄이거나 두 장으로 나누자고 제안해요. 버튼을 누르기 전에는 아무것도 바뀌지 않아요.'));
 	assert.ok(all.includes(TEXT));
 	assert.ok(all.indexOf(POLISH_TEXT.notice) < all.indexOf(TEXT));
 	assert.deepEqual(texts(byKey(tree, 'cancel')), ['취소']);
