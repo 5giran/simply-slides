@@ -169,6 +169,7 @@ const MESSAGES = {
 	IMAGE_IN_USE: imageInUseMessage(),
 	VERSION_CONFLICT: '다른 곳에서 수정되어 최신 내용으로 다시 불러왔어요. 방금 고친 내용은 저장되지 않았어요.',
 	RATE_LIMITED: '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.',
+	SERVICE_UNAVAILABLE: '지금은 서버가 요청을 처리할 수 없어요. 잠시 뒤에 다시 해 주세요.',
 };
 
 export function errorMessage(error) {

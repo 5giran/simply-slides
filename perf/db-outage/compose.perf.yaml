@@ -1,0 +1,5 @@
+# DB 중단 측정을 할 때만 compose.yaml 위에 덮어쓴다(perf/db-outage/README.md).
+services:
+  # 운영 서버(Lightsail 4GB)의 vCPU 수에 맞춘다. 요청 횟수 제한은 올리지 않는다(재는 두 주소에는 제한이 없다).
+  app:
+    cpus: 2

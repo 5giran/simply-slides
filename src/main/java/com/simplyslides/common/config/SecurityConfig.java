@@ -49,7 +49,8 @@ public class SecurityConfig {
 				.anyRequest().permitAll())
 			// 경로 규칙을 검사하는 필터(AuthorizationFilter)보다 먼저 토큰을 읽어 인증 정보를 올려 둔다.
 			// 필터를 빈으로 등록하지 않고 여기서 직접 만든다. 빈으로 두면 Spring Boot가 서블릿 필터로 한 번 더 등록한다.
-			.addFilterBefore(new EditTokenAuthenticationFilter(deckRepository, deckUsage), AuthorizationFilter.class)
+			.addFilterBefore(new EditTokenAuthenticationFilter(deckRepository, deckUsage, handlerExceptionResolver),
+					AuthorizationFilter.class)
 			// 인증이 없어 막힌 요청의 401 응답을 다른 에러와 같은 모양으로 만든다.
 			.exceptionHandling(handling -> handling
 				.authenticationEntryPoint(new ProblemAuthenticationEntryPoint(handlerExceptionResolver)))

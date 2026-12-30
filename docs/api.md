@@ -298,6 +298,7 @@
 | 428 | `PRECONDITION_REQUIRED` | 수정 요청에 If-Match가 없음 |
 | 429 | `RATE_LIMITED` | IP별 요청 횟수 초과(1분 단위 제한, 메모 초안과 글 다듬기의 하루 횟수). `Retry-After` |
 | 500 | `INTERNAL_ERROR` | 서버가 예상하지 못한 오류. 원인은 응답에 넣지 않고 서버 로그에만 남긴다 |
+| 503 | `SERVICE_UNAVAILABLE` | DB에 닿지 못하거나 DB가 시간 안에 답하지 않음. DB를 쓰는 모든 요청에서 날 수 있다. 저장하는 요청이면 저장됐는지 알 수 없는 경우가 있으므로 다시 읽어 확인한다. `Retry-After`(5초) |
 | 503 | `QUEUE_FULL` | 이미지 처리 또는 PDF 대기열이 가득 참, 또는 메모 초안과 글 다듬기가 함께 쓰는 동시 실행 수를 넘음. `Retry-After` |
 | 503 | `STOCK_UNAVAILABLE` | 소재 가져오기에서 Pixabay가 시간 안에 응답하지 않거나 오류·한도 초과를 줌, 또는 API 키나 캐시가 없어 Pixabay를 부르지 못함. `Retry-After` |
 | 503 | `DRAFT_UNAVAILABLE` | 메모 초안에서 LLM이 오류를 주거나 닿지 않음, API 키가 없음, 또는 하루 횟수를 세는 Redis에 닿지 못함. `Retry-After` |
