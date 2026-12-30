@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { emphasisPicker, repaintEmphasis } from '../../main/resources/static/js/emphasis-picker.js';
@@ -55,7 +56,7 @@ function open({ emphasis = { field: 'text', start: 5, end: 9 }, active = true, l
 		},
 		fire: (type, x, y, extra = {}) => {
 			const event = {
-				type, pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0, clientX: x, clientY: y, cancelable: true,
+				type, pointerId: 1, isPrimary: true, pointerType: 'touch', button: 0, clientX: x, clientY: y, cancelable: true, touches: [{}],
 				target: { closest: () => null }, prevented: false, preventDefault() {
 					this.prevented = true;
 				}, ...extra,
@@ -160,6 +161,22 @@ test('손잡이 가까이에 있는 옆 단어를 끌지 않고 누르면 그 �
 	assert.deepEqual(touched.changes, []);
 });
 
+test('글 전체가 칠해진 처음 화면에서 첫 단어와 끝 단어를 눌러도 그 단어로 옮겨 간다', () => {
+	// 가로 0~130px의 글 전체. 손잡이는 (0, 94)와 (130, 126)에 있다. 두 단어의 글자는 모두 손잡이에서 32px 안팎이다.
+	for (const [x, expected] of [[15, [0, 4]], [25, [0, 4]], [105, [10, 13]], [115, [10, 13]]]) {
+		const screen = open({ emphasis: null });
+		screen.fire('pointerdown', x, 110);
+		screen.fire('pointerup', x, 110);
+		assert.deepEqual(screen.range(), expected, `${x}px`);
+	}
+
+	// 두 단어를 칠한 뒤에 그 안의 한 단어를 눌러도 같다
+	const inside = open({ emphasis: { field: 'text', start: 5, end: 13 } });
+	inside.fire('pointerdown', 115, 110);
+	inside.fire('pointerup', 115, 110);
+	assert.deepEqual(inside.range(), [10, 13]);
+});
+
 test('길게 누른 손가락을 떼지 않고 그으면 단어씩 넓어진다', () => {
 	const screen = open({ emphasis: null });
 
@@ -254,6 +271,17 @@ test('긋는 동안에만 브라우저의 스크롤을 막는다', () => {
 	assert.equal(screen.fire('touchmove', 0, 0).prevented, true);
 	screen.fire('pointerup', END_KNOB.x, END_KNOB.y);
 	assert.equal(screen.fire('touchmove', 0, 0).prevented, false);
+});
+
+test('두 손가락으로 벌리는 동작은 막지 않는다(확대한 화면에서 [완료]로 돌아갈 수 있어야 한다)', () => {
+	const screen = open();
+
+	screen.fire('pointerdown', 12, 110);
+	assert.equal(screen.fire('touchmove', 12, 110, { touches: [{}, {}] }).prevented, false);
+	assert.equal(screen.fire('touchmove', 12, 110, { touches: [{}] }).prevented, true);
+
+	const css = readFileSync(new URL('../../main/resources/static/css/app.css', import.meta.url), 'utf8');
+	assert.match(css, /\.is-picking,\n\.is-picking \.stage \{\n\ttouch-action: pinch-zoom;\n\}/);
 });
 
 test('방향키는 한 글자, Shift와 함께면 단어씩 손잡이를 옮긴다', () => {

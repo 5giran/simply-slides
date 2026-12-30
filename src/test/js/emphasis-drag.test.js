@@ -119,6 +119,13 @@ test('글에서 24px 넘게 떨어진 곳은 글자를 누른 것이 아니다',
 	assert.equal(letterAt(LINES, 5, 45 + 25, 24), null);
 });
 
+test('반대쪽 손잡이를 지나쳤다가 돌아와도 한 글자씩 돌아온다', () => {
+	const ends = (side, range, path) => path.map((_, index) => drag(side, range, ...path.slice(0, index + 1)));
+
+	assert.deepEqual(ends('end', { start: 5, end: 9 }, [8, 7, 6, 5, 4, 5, 6, 7, 8, 9]).map((range) => range.end), [8, 7, 6, 6, 6, 6, 6, 7, 8, 9]);
+	assert.deepEqual(ends('start', { start: 5, end: 9 }, [6, 7, 8, 9, 10, 9, 8, 7, 6, 5]).map((range) => range.start), [6, 7, 8, 8, 8, 8, 8, 7, 6, 5]);
+});
+
 test('글자 사이의 자리: 글자의 가운데보다 왼쪽이면 그 글자 앞이다', () => {
 	assert.equal(boundaryAt(LINES[1], -50), 5);
 	assert.equal(boundaryAt(LINES[1], 14), 6);

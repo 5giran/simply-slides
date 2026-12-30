@@ -534,10 +534,11 @@ p {
 	pointer-events: none;
 }
 
-/* 고르는 동안에는 모든 손가락이 강조를 고르는 데 쓰인다. */
+/* 고르는 동안에는 한 손가락이 강조를 고르는 데 쓰인다. 두 손가락 확대는 남긴다. 화면을 확대한 채 [강조]로 들어오면
+   아래의 [취소]와 [완료]가 화면 밖에 있어서, 줄이지 못하면 나갈 수 없다. */
 .is-picking,
 .is-picking .stage {
-	touch-action: none;
+	touch-action: pinch-zoom;
 }
 
 .is-picking .stage__pager {

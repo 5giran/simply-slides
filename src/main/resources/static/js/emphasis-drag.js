@@ -145,10 +145,11 @@ export function follow(drag, boundary) {
 		limit = wordEnd(letters, edge);
 	}
 	if (byLetter) {
-		const next = raw + delta;
+		// 반대쪽 손잡이를 지나친 손가락도 남은 한 글자에 있는 것으로 본다. 그래야 돌아올 때도 그 단어 안에서 한 글자씩이다.
+		const next = Math.max(raw + delta, drag.min);
 		if (next <= limit) {
 			edge = next;
-			limit = wordEnd(letters, Math.max(0, next));
+			limit = wordEnd(letters, next);
 		}
 		else {
 			byLetter = false;
