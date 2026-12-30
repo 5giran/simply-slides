@@ -429,6 +429,7 @@ p {
 	gap: var(--space-1);
 	min-height: 48px;
 	margin-bottom: auto;
+	padding: 0 var(--space-2);
 	font-size: 14px;
 }
 
