@@ -54,6 +54,23 @@ function contrast(a, b) {
 	return (light + 0.05) / (dark + 0.05);
 }
 
+// Issue #98 완료 조건 (docs/acceptance.md "표지의 배경 사진").
+const MIN_MARK_CONTRAST = 3; // 글자가 아닌 것(형광펜의 모양)이 바탕과 구분되는 기준(WCAG 2.2 AA 1.4.11)
+
+test('새하얀 사진 위에서도 표지의 형광펜이 바탕과 구분된다', () => {
+	const [, alpha] = SLIDE_CSS.match(/\.cover__image\.image-slot--filled::after\s*\{[^}]*background:\s*rgb\(0 0 0 \/ ([\d.]+)\)/);
+	const gray = Math.round(255 * (1 - Number(alpha))).toString(16).padStart(2, '0');
+	for (const [name, colors] of themesInCss()) {
+		const ratio = contrast(colors['--slide-mark'], `#${gray.repeat(3)}`);
+		assert.ok(ratio >= MIN_MARK_CONTRAST, `${name}: ${ratio.toFixed(2)}:1`);
+	}
+});
+
+test('사진이 있는 표지의 부제와 연락처에는 슬라이드 바탕색 띠가 있다', () => {
+	const [, band] = SLIDE_CSS.match(/\.cover__image ~ \.cover__sub\s*\{([^}]*)\}/);
+	assert.match(band, /background:\s*var\(--slide-bg\)/);
+});
+
 // 테마 하나가 정해야 하는 값 전부. 강조색은 형광펜(--slide-mark) 하나다. 여기에 없는 이름을 더하면 테스트가 알린다.
 const THEME_VARIABLES = ['--slide-bg', '--slide-ink', '--slide-sub', '--slide-ghost', '--slide-blank', '--slide-mark', '--slide-on-mark', '--slide-edge'];
 

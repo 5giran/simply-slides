@@ -208,6 +208,21 @@
 	inset: 0;
 }
 
+/* 배경 사진 위의 글자를 지킨다: 사진을 어둡게 덮어 형광펜이 어느 사진에서나 눈에 띄게 하고(흰 사진에서 3:1 이상, deck-theme.test.js가 잰다),
+   부제에는 사진 꽉의 캡션처럼 슬라이드 바탕색 띠를 깐다. 사진이 없는 표지에는 둘 다 없다. */
+.slide .cover__image.image-slot--filled::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgb(0 0 0 / 0.5);
+}
+
+.slide .cover__image ~ .cover__sub {
+	align-self: flex-start;
+	padding: 0.6cqi 1.4cqi;
+	background: var(--slide-bg);
+}
+
 .slide .cover__title,
 .slide .cover__sub {
 	position: relative; /* 배경 사진 위에 놓인다 */

@@ -4,6 +4,7 @@
 
 import { h, mount, toDom } from './dom.js';
 import { slideImages, slideTree } from './slide-render.js';
+import { replaceSlide, slideTurner } from './slide-turn.js';
 import { swipeDirection } from './swipe.js';
 import { button } from './ui.js';
 
@@ -17,6 +18,28 @@ export function stepIndex(index, delta, count) {
 	return Math.min(Math.max(index + delta, 0), count - 1);
 }
 
+// 한 장씩 보기에서 지금 장에 딸린 것. 처음 그릴 때(playerView)와 넘길 때(showPlayerPage)가 같은 값을 쓴다.
+function page({ slides, images = null, index }) {
+	return {
+		count: `${index + 1} / ${slides.length}`,
+		first: index === 0,
+		last: index === slides.length - 1,
+		// 다음 1~2장의 이미지를 보이지 않는 곳에 먼저 넣어 둔다. 그 장이 그릴 <img>와 주소·sizes가 같아서
+		// 브라우저가 같은 파일을 고르고, 넘겼을 때는 이미 받아 둔 파일을 쓴다.
+		preload: slides.slice(index + 1, index + 1 + PRELOAD_PAGES).flatMap((slide) => slideImages(slide, { images })),
+	};
+}
+
+/** 한 장씩 보기에서 넘긴 장을 보여 준다. 슬라이드와 그 장에 딸린 것만 바꾸고, 버튼은 같은 요소로 남긴다. state.index는 넘긴 뒤의 순서다. */
+export function showPlayerPage(host, state, slide, direction) {
+	const { count, first, last, preload } = page(state);
+	replaceSlide(host.querySelector('.player__slide'), slide, direction);
+	host.querySelector('.player__preload').replaceChildren(...preload.map((image) => toDom(image)));
+	host.querySelector('.player__count').textContent = count;
+	host.querySelector('[data-key="prev"]').disabled = first;
+	host.querySelector('[data-key="next"]').disabled = last;
+}
+
 /**
  * 재생 화면(트리). state = { slides, images, theme, index, mode: 'single' | 'scroll', links }. images는 ID → 이미지(Map)이고 없어도 된다.
  * theme은 덱의 테마 이름이다. 모든 장을 그 테마로 그린다(없으면 기본 테마).
@@ -25,16 +48,13 @@ export function stepIndex(index, delta, count) {
  */
 export function playerView({ slides, images = null, theme = null, index, mode, links = false }, actions) {
 	const single = mode === 'single';
+	const { count, first, last, preload } = page({ slides, images, index });
 	return h('div', { class: 'player__frame', 'data-mode': mode }, [
 		single
 			// 한 장씩: 슬라이드 바깥을 포함해 화면 어디를 눌러도 다음 장으로 간다.
 			? h('div', { class: 'player__stage', onclick: actions.tapStage, onpointerdown: actions.pressStage, onpointerup: actions.releaseStage }, [
 				h('div', { class: 'player__slide' }, [slideTree(slides[index], { images, links, theme })]),
-				// 다음 1~2장의 이미지를 보이지 않는 곳에 먼저 넣어 둔다. 그 장이 그릴 <img>와 주소·sizes가 같아서
-				// 브라우저가 같은 파일을 고르고, 넘겼을 때는 이미 받아 둔 파일을 쓴다.
-				h('div', { class: 'player__preload', hidden: true, 'aria-hidden': 'true' }, (
-					slides.slice(index + 1, index + 1 + PRELOAD_PAGES).flatMap((slide) => slideImages(slide, { images }))
-				)),
+				h('div', { class: 'player__preload', hidden: true, 'aria-hidden': 'true' }, preload),
 			])
 			: h('div', { class: 'player__scroll' }, [
 				h('ol', { class: 'player__list' }, slides.map((slide, position) => h('li', {
@@ -45,9 +65,9 @@ export function playerView({ slides, images = null, theme = null, index, mode, l
 			]),
 		// 넘기기, 보기 전환, 종료를 모두 엄지가 닿는 아래에 둔다.
 		h('nav', { class: 'player__bar' }, [
-			single && button({ icon: 'prev', label: '이전', disabled: index === 0, 'data-key': 'prev', onclick: actions.prev }),
-			h('span', { class: 'player__count', 'aria-live': 'polite' }, [single ? `${index + 1} / ${slides.length}` : `전체 ${slides.length}장`]),
-			single && button({ icon: 'next', label: '다음', disabled: index === slides.length - 1, 'data-key': 'next', onclick: actions.next }),
+			single && button({ icon: 'prev', label: '이전', disabled: first, 'data-key': 'prev', onclick: actions.prev }),
+			h('span', { class: 'player__count', 'aria-live': 'polite' }, [single ? count : `전체 ${slides.length}장`]),
+			single && button({ icon: 'next', label: '다음', disabled: last, 'data-key': 'next', onclick: actions.next }),
 			button({ icon: single ? 'scroll' : 'single', label: single ? '스크롤' : '한 장씩', 'data-key': 'mode', onclick: actions.toggleMode }),
 			actions.exit && button({ icon: 'close', label: '종료', 'data-key': 'exit', onclick: actions.exit }),
 		]),
@@ -71,6 +91,15 @@ export function openPlayer({ slides, images = null, theme = null, index = 0, ful
 	const listeners = new AbortController();
 	const press = { x: 0, y: 0, swiped: false };
 
+	// 넘기기(slide-turn.js). 화면 전체를 다시 그리는 것은 보기를 바꿀 때뿐이다.
+	const turner = slideTurner({
+		draw: (next) => toDom(slideTree(state.slides[next], { images, links, theme })),
+		show: (next, slide, direction) => {
+			state.index = next;
+			showPlayerPage(host, state, slide, direction);
+		},
+	});
+
 	function render() {
 		// 다시 그리면 누른 버튼도 새로 만들어진다. 키보드로 쓰는 사람이 자리를 잃지 않게 같은 버튼에 포커스를 돌려준다.
 		const key = host.contains(document.activeElement) ? document.activeElement.dataset.key : null;
@@ -81,11 +110,17 @@ export function openPlayer({ slides, images = null, theme = null, index = 0, ful
 	}
 
 	function go(delta) {
-		const next = stepIndex(state.index, delta, state.slides.length);
-		if (state.mode === 'single' && next !== state.index) {
-			state.index = next;
-			render();
+		const from = turner.target(state.index);
+		const next = stepIndex(from, delta, state.slides.length);
+		if (state.mode === 'single' && next !== from) {
+			turner.turn(next, delta);
 		}
+	}
+
+	// 넘기는 중에 보기를 바꾸거나 종료하면, 가려던 장에 이미 온 것으로 본다.
+	function settle() {
+		state.index = turner.target(state.index);
+		turner.cancel();
 	}
 
 	// 스크롤 보기에서 화면 가운데에 가장 가까운 장.
@@ -138,6 +173,7 @@ export function openPlayer({ slides, images = null, theme = null, index = 0, ful
 			}
 		},
 		toggleMode: () => {
+			settle();
 			if (state.mode === 'single') {
 				state.mode = 'scroll';
 				render();
@@ -151,6 +187,7 @@ export function openPlayer({ slides, images = null, theme = null, index = 0, ful
 			}
 		},
 		exit: onExit && (() => {
+			settle();
 			const index = state.mode === 'scroll' ? centerIndex() : state.index;
 			close();
 			onExit(index);
