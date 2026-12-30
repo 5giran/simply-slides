@@ -105,7 +105,7 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 		knob.setAttribute('aria-valuetext', emphasizedText(layout, content));
 	}
 
-	// 누른 자리의 글자가 든 단어: { field, letters, index, start, end }. 글자에서 reach보다 멀면 null
+	// 누른 자리의 글자가 든 단어: { field, letters, start, end }. 글자에서 reach보다 멀면 null
 	function wordNear(lines, { content }, x, y, reach) {
 		const hit = letterAt(lines, x, y, reach);
 		if (hit === null) {
@@ -114,7 +114,7 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 		const { field } = hit.line;
 		const letters = splitLetters(content[field]);
 		const word = wordAt(letters, hit.index);
-		return word && { field, letters, index: hit.index, ...word };
+		return word && { field, letters, ...word };
 	}
 
 	function grabKnob(lines, now, x, y) {
@@ -126,9 +126,9 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 		if (!near || near.far > GRAB_PX) {
 			return null;
 		}
-		// 글자가 작으면 손잡이 둘레에 옆 단어가 들어온다. 그 단어를 바로 누르고 끌지 않았으면 그 단어를 고른 것으로 본다.
-		const beside = near.far > DOT_PX ? wordNear(lines, now, x, y, 0) : null;
-		const outside = beside && (beside.index < now.range.start || beside.index >= now.range.end);
+		// 글자가 작으면 손잡이 둘레에 단어가 들어온다. 처음에는 글 전체가 칠해져 있어서 첫 단어와 끝 단어가 늘 그렇다.
+		// 단어를 바로 누르고 끌지 않았으면 그 단어를 고른 것으로 본다.
+		const pressed = near.far > DOT_PX ? wordNear(lines, now, x, y, 0) : null;
 		return {
 			knob: near.side,
 			line: near.line,
@@ -136,7 +136,7 @@ export function emphasisPicker(container, { picking, change, moved = () => {}, m
 			// 손가락과 글자의 거리를 끝까지 지킨다. 손가락이 글자를 가리지 않는다.
 			dx: near.x - x,
 			dy: middleOf(near.line) - y,
-			word: outside ? beside : null,
+			word: pressed && !sameRange(pressed, now.range) ? pressed : null,
 		};
 	}
 

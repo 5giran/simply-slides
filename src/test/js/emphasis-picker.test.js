@@ -160,6 +160,22 @@ test('손잡이 가까이에 있는 옆 단어를 끌지 않고 누르면 그 �
 	assert.deepEqual(touched.changes, []);
 });
 
+test('글 전체가 칠해진 처음 화면에서 첫 단어와 끝 단어를 눌러도 그 단어로 옮겨 간다', () => {
+	// 가로 0~130px의 글 전체. 손잡이는 (0, 94)와 (130, 126)에 있다. 두 단어의 글자는 모두 손잡이에서 32px 안팎이다.
+	for (const [x, expected] of [[15, [0, 4]], [25, [0, 4]], [105, [10, 13]], [115, [10, 13]]]) {
+		const screen = open({ emphasis: null });
+		screen.fire('pointerdown', x, 110);
+		screen.fire('pointerup', x, 110);
+		assert.deepEqual(screen.range(), expected, `${x}px`);
+	}
+
+	// 두 단어를 칠한 뒤에 그 안의 한 단어를 눌러도 같다
+	const inside = open({ emphasis: { field: 'text', start: 5, end: 13 } });
+	inside.fire('pointerdown', 115, 110);
+	inside.fire('pointerup', 115, 110);
+	assert.deepEqual(inside.range(), [10, 13]);
+});
+
 test('길게 누른 손가락을 떼지 않고 그으면 단어씩 넓어진다', () => {
 	const screen = open({ emphasis: null });
 
