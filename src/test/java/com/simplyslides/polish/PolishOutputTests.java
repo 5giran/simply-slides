@@ -73,11 +73,11 @@ class PolishOutputTests {
 		assertThat(result.isValid()).isTrue();
 		assertThat(result.slides()).extracting(slide -> slide.layout()).containsExactly(Layout.STATEMENT, Layout.STATEMENT);
 		assertThat(result.slides()).extracting(slide -> slide.content())
-			.containsExactly(new Statement("3분기 매출 42% 증가"), new Statement("작년보다 늘었다"));
+			.containsExactly(new Statement("3분기 매출 42% 증가", null), new Statement("작년보다 늘었다", null));
 	}
 
 	private static PolishTarget statement(String text) {
-		return new PolishTarget(Layout.STATEMENT, new Statement(text), text);
+		return new PolishTarget(Layout.STATEMENT, new Statement(text, null), text);
 	}
 
 }

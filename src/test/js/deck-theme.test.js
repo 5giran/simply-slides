@@ -72,12 +72,13 @@ test('사진이 있는 표지의 부제와 연락처에는 슬라이드 바탕�
 });
 
 // 테마 하나가 정해야 하는 값 전부. 강조색은 형광펜(--slide-mark) 하나다. 여기에 없는 이름을 더하면 테스트가 알린다.
-const THEME_VARIABLES = ['--slide-bg', '--slide-ink', '--slide-sub', '--slide-ghost', '--slide-blank', '--slide-mark', '--slide-on-mark', '--slide-edge'];
+const THEME_VARIABLES = ['--slide-bg', '--slide-ink', '--slide-sub', '--slide-ghost', '--slide-dim', '--slide-blank', '--slide-mark', '--slide-on-mark', '--slide-edge'];
 
 // 글자색과 그 글자가 놓이는 바탕. 흐린 글자(--slide-ghost)는 기준에 넣지 않는다(docs/spec.md 디자인 규칙).
 const TEXT_ON_BACKGROUND = [
 	['글자와 슬라이드 바탕', '--slide-ink', '--slide-bg'],
 	['보조 글자와 슬라이드 바탕', '--slide-sub', '--slide-bg'],
+	['강조를 고르는 동안 강조하지 않은 글자와 슬라이드 바탕', '--slide-dim', '--slide-bg'],
 	['형광펜 위의 글자와 형광펜', '--slide-on-mark', '--slide-mark'],
 	['안내 글자와 빈 사진 칸', '--slide-sub', '--slide-blank'],
 ];

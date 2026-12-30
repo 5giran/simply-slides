@@ -5,6 +5,7 @@
 // 크기는 CSS(slide.css)가 슬라이드 폭에 비례해 정한다. 여기서는 구조와 class만 정한다.
 
 import { h } from './dom.js';
+import { emphasisOf } from './emphasis.js';
 import { SLOT_RATIOS, imageBox, imageRatio, imageSources, pixabayLink, safeColor } from './image-fit.js';
 import { usedImageIds } from './slide-content.js';
 
@@ -79,17 +80,20 @@ export function slideImages(slide, options) {
 	return found;
 }
 
+// 칸 전체를 칠하는 형광펜. 만든 사람이 고르지 않는 칸(표지의 제목, 큰 숫자)이 쓴다.
+const WHOLE = { whole: true };
+
 // docs/spec.md 레이아웃 표와 같은 순서.
 const LAYOUTS = {
 	FRONT_COVER: (c, ctx) => body('cover', [
 		backgroundImage(c.image, ctx),
-		textSlot('title', c.title, { class: 'cover__title', emphasis: true, multiline: true, editable: ctx.editable }),
+		textSlot('title', c.title, { class: 'cover__title', fit: true, mark: WHOLE, multiline: true, editable: ctx.editable }),
 		textSlot('subtitle', c.subtitle, { class: 'cover__sub', placeholder: PLACEHOLDERS.subtitle, multiline: true, editable: ctx.editable }),
 	]),
 
 	BACK_COVER: (c, ctx) => body('cover', [
 		backgroundImage(c.image, ctx),
-		textSlot('message', c.message, { class: 'cover__title', emphasis: true, multiline: true, editable: ctx.editable }),
+		textSlot('message', c.message, { class: 'cover__title', fit: true, mark: WHOLE, multiline: true, editable: ctx.editable }),
 		textSlot('contact', c.contact, { class: 'cover__sub', placeholder: PLACEHOLDERS.contact, multiline: true, editable: ctx.editable }),
 	]),
 
@@ -119,7 +123,7 @@ const LAYOUTS = {
 	},
 
 	STATEMENT: (c, ctx) => body('statement', [
-		textSlot('text', c.text, { class: 'statement__text', emphasis: true, multiline: true, editable: ctx.editable }),
+		textSlot('text', c.text, { class: 'statement__text', fit: true, mark: emphasisOf('STATEMENT', c), pickable: true, multiline: true, editable: ctx.editable }),
 	]),
 
 	FULL_PHOTO: (c, ctx) => body('full-photo', [
@@ -130,12 +134,12 @@ const LAYOUTS = {
 	PHOTO_TEXT: (c, ctx) => body('photo-text', [
 		imageSlot('photo-text', 'image', c.image, ctx),
 		h('div', { class: 'photo-text__body' }, [
-			textSlot('text', c.text, { class: 'photo-text__text', emphasis: true, multiline: true, editable: ctx.editable }),
+			textSlot('text', c.text, { class: 'photo-text__text', fit: true, mark: emphasisOf('PHOTO_TEXT', c), pickable: true, multiline: true, editable: ctx.editable }),
 		]),
 	]),
 
 	BIG_NUMBER: (c, ctx) => body('big-number', [
-		textSlot('number', c.number, { class: 'big-number__number', emphasis: true, fitSteps: NUMBER_FIT_STEPS, editable: ctx.editable }),
+		textSlot('number', c.number, { class: 'big-number__number', fit: true, mark: WHOLE, fitSteps: NUMBER_FIT_STEPS, editable: ctx.editable }),
 		textSlot('description', c.description, { class: 'big-number__desc', placeholder: PLACEHOLDERS.description, multiline: true, editable: ctx.editable }),
 	]),
 };
@@ -147,19 +151,21 @@ function body(name, children) {
 /**
  * 글자 칸 하나.
  * - 글자는 문자열 자식으로만 넣는다(toDom이 텍스트 노드로 만든다).
- * - emphasis: 이 레이아웃의 강조 칸. 형광펜(mark)을 씌우고 글자 수와 줄 수에 따라 크기 단계(fit-N)를 붙인다.
+ * - fit: 크게 그리는 칸. 글자 수와 줄 수에 따라 크기 단계(fit-N)를 붙인다. 강조한 곳과는 상관없다.
+ * - mark: 형광펜을 칠할 범위(emphasis.js emphasisOf). 없으면 칠하지 않는다.
+ * - pickable: 만든 사람이 강조를 고를 수 있는 칸. 편집 모드에서 data-emphasis에 칸 이름을 적는다(emphasis-picker.js가 찾는다).
  * - multiline: 편집할 때 Enter가 줄바꿈인 칸. 아니면 Enter가 편집을 끝낸다.
  * - 비어 있으면 보기 모드에서는 그리지 않고, 편집 모드에서는 자리 안내를 그린다.
  */
 function textSlot(field, value, options) {
-	const { class: className, emphasis = false, fitSteps = TEXT_FIT_STEPS, multiline = false, placeholder = '', editable } = options;
+	const { class: className, fit = false, mark = null, pickable = false, fitSteps = TEXT_FIT_STEPS, multiline = false, placeholder = '', editable } = options;
 	const text = typeof value === 'string' ? value : '';
 	const empty = text.trim() === '';
 	if (empty && !editable) {
 		return null;
 	}
 	const classes = [className];
-	if (emphasis) {
+	if (fit) {
 		classes.push(`fit-${fitStep(text, fitSteps)}`);
 	}
 	if (empty) {
@@ -174,7 +180,29 @@ function textSlot(field, value, options) {
 	if (empty) {
 		return h('p', attrs, [placeholder]);
 	}
-	return h('p', attrs, [emphasis ? h('span', { class: 'mark' }, [text]) : text]);
+	if (editable && pickable) {
+		attrs['data-emphasis'] = field;
+	}
+	return h('p', attrs, markedText(text, mark));
+}
+
+/**
+ * 글자 칸의 자식들: 범위 안의 글자만 형광펜(mark)으로 감싼다. 강조를 고르는 화면도 이 함수로 다시 칠한다.
+ *
+ * @param range { start, end, whole }(emphasis.js emphasisOf). null이면 칠하지 않는다
+ */
+export function markedText(text, range) {
+	if (range === null) {
+		return [text];
+	}
+	if (range.whole) {
+		return [h('span', { class: 'mark' }, [text])];
+	}
+	return [
+		text.slice(0, range.start),
+		h('span', { class: 'mark mark--part' }, [text.slice(range.start, range.end)]),
+		text.slice(range.end),
+	].filter((part) => part !== '');
 }
 
 /** 크기 단계(1이 가장 크다). 글자 수로 정한 단계와 줄 수로 정한 단계 가운데 작게 그리는 쪽이다. */

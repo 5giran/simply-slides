@@ -1,6 +1,8 @@
 // 슬라이드 내용(content)을 다루는 순수 함수들. 원래 내용은 바꾸지 않고 새 내용을 돌려준다.
 // 여기의 개수 검사는 안내용이다. 규칙의 최종 판단은 서버(LayoutRules)가 한다.
 
+import { emphasisFields, movedRange } from './emphasis.js';
+
 // 서버의 LayoutRules.MAX_TEAM_MEMBERS와 같은 값. 화면은 7명째를 보내기 전에 "다음 장에 이어 만들까요?"를 묻는다.
 export const MAX_TEAM_MEMBERS = 6;
 
@@ -57,6 +59,7 @@ export function getField(content, path) {
  * - 선택 칸을 비우면 그 칸을 뺀다.
  * - 구성원의 이름이나 목차 항목을 비우면 그 사람·항목을 뺀다. 마지막 하나는 빼지 않는다.
  * - 필수 칸을 비우면 빈 값 그대로 둔다. 서버가 400과 이유를 돌려준다.
+ * - 강조한 칸의 글을 고치면 강조가 따라간다. 강조한 글자가 모두 사라지면 값을 뺀다(글 전체가 강조가 된다).
  */
 export function setField(content, path, value) {
 	const blank = value.trim() === '';
@@ -84,7 +87,16 @@ export function setField(content, path, value) {
 		return { ...content, members };
 	}
 
-	return withField(content, key, value, REQUIRED_FIELDS.has(key));
+	return withField(followEmphasis(content, key, value), key, value, REQUIRED_FIELDS.has(key));
+}
+
+function followEmphasis(content, key, value) {
+	const { emphasis, ...rest } = content;
+	if (emphasis?.field !== key) {
+		return content;
+	}
+	const range = movedRange(content[key], value, emphasis);
+	return range ? { ...content, emphasis: { field: key, ...range } } : rest;
 }
 
 // 레이아웃의 필수 글자 칸 이름(서버 LayoutRules와 같다). 나머지 글자 칸은 선택이다.
@@ -133,6 +145,7 @@ export function layoutChangeTargets(layout) {
 /**
  * 레이아웃을 바꿨을 때의 내용. 같은 종류의 칸끼리 옮기고 받을 칸이 없는 내용은 버린다.
  * - 글: 칸 순서대로 옮긴다(첫 글 칸 → 첫 글 칸). 빈 칸은 옮기지 않는다
+ * - 강조: 강조한 글을 따라간다. 받은 칸에서 강조를 고를 수 없으면 빠진다
  * - 사진: 사진 칸으로 옮긴다. 표시 방식은 그대로 두고 보일 영역은 버린다(영역은 칸의 비율에 맞춰 만든 값이다)
  *
  * @returns { content, dropped, missing }
@@ -158,6 +171,9 @@ export function changeLayout(from, content, to) {
 		const slot = target.texts[order];
 		if (slot) {
 			changed[slot[0]] = value;
+			if (content.emphasis?.field === key && emphasisFields(to).includes(slot[0])) {
+				changed.emphasis = { ...content.emphasis, field: slot[0] };
+			}
 		}
 		else {
 			dropped.push(name);

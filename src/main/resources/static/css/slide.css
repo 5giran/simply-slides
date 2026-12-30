@@ -14,6 +14,7 @@
 	--slide-ink: #111111;
 	--slide-sub: #555555;
 	--slide-ghost: #9a9a9a; /* 편집 모드의 자리 안내 */
+	--slide-dim: #767676; /* 강조를 고르는 동안 강조하지 않은 글자(app.css) */
 	--slide-blank: #e6e6e6; /* 빈 이미지 칸 */
 	--slide-mark: #ffe600; /* 노란 형광펜: 한 장에 하나뿐인 강조 */
 	--slide-on-mark: #111111; /* 형광펜 위의 글자 */
@@ -36,6 +37,7 @@
 	--slide-ink: #ffffff;
 	--slide-sub: #a3a3a3;
 	--slide-ghost: #808080;
+	--slide-dim: #808080;
 	--slide-blank: #2a2a2a;
 	--slide-mark: #ffe600;
 	--slide-on-mark: #111111; /* 흰 글자를 그대로 노랑 위에 두면 읽히지 않는다(1.3:1) */
@@ -70,6 +72,11 @@
 	color: var(--slide-on-mark);
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
+}
+
+/* 글의 일부만 칠할 때는 좌우 여백이 없다. 여백이 있으면 옆 글자가 밀린다. */
+.slide .mark--part {
+	padding: 0;
 }
 
 /* 강조 글자의 크기 단계. 글자 수가 많을수록 큰 번호(작은 글자)를 받는다(slide-render.js). */

@@ -1,7 +1,7 @@
 /* 앱 화면(홈, 편집, 전체보기, 재생)의 모양. 슬라이드 자체의 모양은 slide.css에 있다.
    docs/spec.md "디자인 규칙"을 변수 몇 개로 고정한다. 화면마다 다른 값을 쓰지 않는다.
    - 어두운 바탕(슬라이드가 화면에서 가장 밝다)
-   - 강조색은 노랑 하나, 빨강은 삭제에만
+   - 강조색은 노랑 하나, 빨강은 삭제에만. 예외는 강조를 고르는 손잡이의 파랑 하나다(슬라이드의 내용이 아니라 조작 도구)
    - 그림자 없음, 모서리 둥글기 한 가지, 간격은 8의 배수 */
 
 :root {
@@ -15,6 +15,7 @@
 	--accent: #ffe600; /* 슬라이드의 형광펜과 같은 노랑 */
 	--on-accent: #111111;
 	--danger: #ff5a52;
+	--handle: #0a66ff;
 
 	--radius: 8px;
 	--space-1: 8px;
@@ -100,6 +101,20 @@ p {
 .button[aria-pressed="true"] {
 	border-color: var(--accent);
 	color: var(--accent);
+}
+
+/* 위 툴바의 버튼: 아이콘 밑에 작은 글자. 테두리를 두지 않아 슬라이드보다 눈에 띄지 않는다. */
+.button--stacked {
+	flex: none;
+	flex-direction: column;
+	gap: 0;
+	width: 60px;
+	height: 48px;
+	padding: 0;
+	border-color: transparent;
+	background: transparent;
+	font-size: 12px;
+	line-height: 1.5;
 }
 
 .button__note {
@@ -365,8 +380,15 @@ p {
 	touch-action: auto;
 }
 
-/* 세로 화면에서는 폭에 꽉 차고, 가로로 넓은 화면에서는 높이에 맞춰 줄인다. */
-.stage__slide {
+/* 편집과 강조 고르기의 막대는 둘 다 만들어 두고 하나를 숨긴다(js/stage.js showPicking). */
+[data-mode][hidden] {
+	display: none;
+}
+
+/* 슬라이드와, 그 위에 놓이는 손잡이와 돋보기의 틀. 세로 화면에서는 폭에 꽉 차고, 가로로 넓은 화면에서는 높이에 맞춰 줄인다. */
+.stage__board {
+	container-type: inline-size; /* 돋보기 안의 슬라이드가 이 폭을 쓴다(100cqw) */
+	position: relative;
 	width: min(100%, (100dvh - var(--topbar-height) - var(--bottombar-height) - 136px) * 16 / 9);
 	margin: auto auto 0; /* 아래 줄의 margin-bottom과 함께 슬라이드를 가운데에, 쪽 표시를 맨 아래에 둔다 */
 }
@@ -399,7 +421,7 @@ p {
 	}
 }
 
-/* 몇 번째 장인지 + 레이아웃 이름. 이름이 버튼인 장과 글자뿐인 장의 높이가 같아야 넘길 때 슬라이드가 위아래로 움직이지 않는다. */
+/* 지금 장의 글에 하는 일(글 다듬기). 버튼이 없는 장에서도 높이가 같아야 넘길 때 슬라이드가 위아래로 움직이지 않는다. */
 .stage__caption {
 	display: flex;
 	align-items: center;
@@ -407,7 +429,7 @@ p {
 	gap: var(--space-1);
 	min-height: 48px;
 	margin-bottom: auto;
-	color: var(--text-dim);
+	padding: 0 var(--space-2);
 	font-size: 14px;
 }
 
@@ -454,7 +476,7 @@ p {
 
 /* 휴대폰을 가로로 든 화면은 낮다. 슬라이드를 줄이는 대신 비어 있는 아래 줄 오른쪽에 쪽 표시를 둔다. */
 @media (max-height: 500px) {
-	.stage__slide {
+	.stage__board {
 		width: min(100%, (100dvh - var(--topbar-height) - var(--bottombar-height) - 80px) * 16 / 9);
 	}
 
@@ -475,6 +497,136 @@ p {
 .stage__slide [data-field]:focus-visible {
 	outline: 1px dashed var(--slide-ghost);
 	outline-offset: 0.6cqi;
+}
+
+/* ── 강조 고르기(js/emphasis-picker.js) ── */
+
+/* 지금 강조한 글을 보여 주는 버튼. 글이 길면 줄임표로 자른다. */
+.stage__emphasis {
+	min-width: 0;
+}
+
+.stage__emphasis .button__label,
+.stage__caption .button__label {
+	flex: none;
+}
+
+.stage__emphasized {
+	min-width: 0;
+	max-width: 240px;
+	padding: 0 0.12em;
+	overflow: hidden;
+	background: var(--accent);
+	color: var(--on-accent);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 길게 누르는 글자에서 브라우저의 글자 선택과 메뉴가 뜨지 않게 한다. 고치는 중인 칸은 그대로 둔다(붙여넣기). */
+.stage__slide [data-emphasis]:not(:has(.slot-input)) {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+/* 손가락이 닿은 요소가 언제나 칸이게 한다. 칠을 옮기면 형광펜은 새로 만들어지고, 닿은 요소가 사라지면 iPhone은 움직임을 더 보내지 않는다. */
+.stage__slide .mark {
+	pointer-events: none;
+}
+
+/* 고르는 동안에는 모든 손가락이 강조를 고르는 데 쓰인다. */
+.is-picking,
+.is-picking .stage {
+	touch-action: none;
+}
+
+.is-picking .stage__pager {
+	visibility: hidden; /* 자리는 남겨서 슬라이드가 움직이지 않게 한다 */
+}
+
+.is-picking .slide [data-emphasis] {
+	color: var(--slide-dim);
+	cursor: pointer;
+	outline: none;
+}
+
+/* 손잡이와 돋보기가 위아래 막대에 가리지 않게 한다. */
+.is-picking .stage__board {
+	z-index: 2;
+}
+
+/* 손잡이: 강조의 끝에 선 가는 줄과 동그라미. 시작은 줄 위로, 끝은 줄 아래로 나와서 글자를 가리지 않는다.
+   자리는 js가 잰 값(px)이다. 누르기는 손잡이가 아니라 둘레의 거리로 가린다(GRAB_PX). */
+.knob {
+	position: absolute;
+	top: 0;
+	left: -1px;
+	width: 2px;
+	height: calc(var(--knob-height, 0) * 1px);
+	background: var(--handle);
+	translate: calc(var(--knob-x, 0) * 1px) calc(var(--knob-y, 0) * 1px);
+	pointer-events: none;
+}
+
+.knob::after {
+	content: "";
+	position: absolute;
+	left: -7px;
+	width: 16px;
+	height: 16px;
+	border: 2px solid #ffffff;
+	border-radius: 50%;
+	background: var(--handle);
+}
+
+.knob--start::after { top: -14px; }
+.knob--end::after { bottom: -14px; }
+
+.knob:focus-visible {
+	outline: none;
+}
+
+.knob:focus-visible::after {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+/* 돋보기: 고치는 줄의 바로 위. 크기와 배율은 emphasis-picker.js의 상수와 같은 값이다. */
+.loupe {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 180px;
+	height: 56px;
+	border: 1px solid var(--text-dim);
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--surface);
+	translate: calc(var(--loupe-x, 0) * 1px) calc(var(--loupe-y, 0) * 1px);
+	pointer-events: none;
+}
+
+.knob[hidden],
+.loupe[hidden] {
+	display: none;
+}
+
+.loupe .slide {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100cqw;
+	transform: translate(calc(var(--loupe-shift-x, 0) * 1px), calc(var(--loupe-shift-y, 0) * 1px)) scale(2);
+	transform-origin: 0 0;
+}
+
+.loupe__line {
+	position: absolute;
+	top: 8px;
+	bottom: 8px;
+	left: calc(50% - 1px);
+	width: 2px;
+	background: var(--handle);
 }
 
 /* 이미지 칸: 누르면 이미지 패널이 열린다. 칸이 슬라이드 가장자리에 붙어 있어서 표시는 칸 안쪽에 그린다. */

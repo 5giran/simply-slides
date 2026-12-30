@@ -61,8 +61,15 @@ public sealed interface SlideContent {
 
 	// ── 강조 ──
 
-	/** 한 문장: 문장 */
-	record Statement(String text) implements SlideContent {
+	/**
+	 * 강조할 글자 범위. 한 장에 하나라서 목록이 아니라 값 하나다. 없으면(null) 글 전체가 강조다.
+	 * start 이상 end 미만이고 단위는 UTF-16이다(String.length()와 JS의 length가 같은 단위다).
+	 */
+	record Emphasis(String field, Integer start, Integer end) {
+	}
+
+	/** 한 문장: 문장, 강조할 범위 */
+	record Statement(String text, Emphasis emphasis) implements SlideContent {
 	}
 
 	/** 사진 꽉: 사진, 캡션 */
@@ -73,8 +80,8 @@ public sealed interface SlideContent {
 		}
 	}
 
-	/** 사진+글: 사진, 글 */
-	record PhotoText(ImageSlot image, String text) implements SlideContent {
+	/** 사진+글: 사진, 글, 강조할 범위 */
+	record PhotoText(ImageSlot image, String text, Emphasis emphasis) implements SlideContent {
 		@Override
 		public List<ImageSlot> imageSlots() {
 			return slots(image);

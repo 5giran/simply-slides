@@ -535,6 +535,21 @@ class PdfApiTests {
 			.andExpect(jsonPath("$.theme").value("DARK"));
 	}
 
+	// Issue #110: 강조할 글자 범위. 편집 조회와 공유 조회는 SlideApiTests에 있다.
+	@Test
+	void 인쇄용_조회는_저장한_강조를_그대로_돌려준다() throws Exception {
+		TestDeck deck = api.createDeck();
+		api.addSlide(deck, "STATEMENT",
+				"{\"text\": \"발표까지 10분\", \"emphasis\": {\"field\": \"text\", \"start\": 0, \"end\": 2}}");
+		String token = renderTokens.issue(new Grant(0, deck.id(), api.version(deck)));
+
+		mockMvc.perform(get("/api/print").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.slides[1].content.emphasis.field").value("text"))
+			.andExpect(jsonPath("$.slides[1].content.emphasis.start").value(0))
+			.andExpect(jsonPath("$.slides[1].content.emphasis.end").value(2));
+	}
+
 	/**
 	 * 가짜 크롬. 진짜 인쇄 화면(js/print.js)처럼 주소의 # 뒤 토큰으로 인쇄용 조회를 부른다.
 	 * 조회가 실패하면 Gotenberg가 하는 대로 409를 던진다(failOnResourceHttpStatusCodes).
