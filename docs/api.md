@@ -96,6 +96,24 @@
 
 - 내용 전체를 바꾸는 PUT을 쓴다(부분 수정 PATCH가 아님).
   - 왜: 레이아웃 규칙은 슬라이드 전체를 보고 검증해야 한다. 부분 수정을 받으면 "합친 결과"를 다시 만들어 검증해야 해서 복잡해진다.
+- 강조할 글자 범위: 한 문장(`STATEMENT`)과 사진+글(`PHOTO_TEXT`)의 내용에 선택 값 `emphasis`가 있다.
+
+    ```json
+    { "layout": "STATEMENT", "content": { "text": "메모에서 발표까지 10분", "emphasis": { "field": "text", "start": 5, "end": 9 } } }
+    ```
+
+  - `field`는 강조할 글 칸의 이름이다. 두 레이아웃 모두 `text`뿐이다.
+  - `start` 이상 `end` 미만이다(`end`는 포함하지 않는다). 단위는 UTF-16이다. 왜: JS와 Java의 문자열 길이가 같은 단위라 화면과 서버가 바꿔 셀 일이 없다.
+  - 없으면 글 전체가 강조다. 글 전체를 강조할 때는 보내지 않는다.
+  - 어기면 400 `LAYOUT_RULE_VIOLATION`이다.
+
+    | 어긴 것 | `violations` |
+    |---|---|
+    | 이 레이아웃의 글 칸이 아닌 `field`(없음 포함) | `emphasis.field: UNKNOWN` |
+    | `start`나 `end`가 없음, 범위가 글을 벗어남, `start >= end` | `emphasis: OUT_OF_RANGE` |
+    | 범위가 빈칸뿐임, 한 글자(UTF-16 쌍)의 가운데를 자름 | `emphasis: OUT_OF_RANGE` |
+
+  - 가리키는 글이 비어 있으면 글이 비었다는 이유(`text: REQUIRED`)만 온다. 다른 레이아웃에 넣은 `emphasis`는 버린다(모르는 칸과 같다).
 - 순서 변경을 별도 경로로 둔다.
   - 왜: 내용 수정과 순서 변경은 검증 규칙과 영향 범위(한 장 vs 여러 장)가 다르다.
 - 글 다듬기(`POST /api/deck/slides/{slideId}/polish`)
@@ -113,7 +131,7 @@
     ```
 
   - `slides`의 장은 슬라이드 수정·추가 요청의 본문(`layout`, `content`) 모양 그대로다. 받아들이려면 `slides[0]`을 `PUT /api/deck/slides/{slideId}`로, `slides[1]`이 있으면 `POST /api/deck/slides`로 보낸다. 덱 버전 검사(`If-Match`)와 레이아웃 검증은 그 요청들이 한다.
-    - `slides[0]`은 원래 장과 같은 레이아웃이고 글만 다르다(사진+글이면 사진이 그대로 들어 있다). `slides[1]`은 한 문장이다.
+    - `slides[0]`은 원래 장과 같은 레이아웃이고 글만 다르다(사진+글이면 사진이 그대로 들어 있다). `emphasis`는 들어 있지 않아서 강조는 글 전체로 돌아간다. `slides[1]`은 한 문장이다.
   - 제안은 저장하지 않는다. 이 요청은 덱을 바꾸지 않아서 `If-Match`를 받지 않고 `ETag`도 주지 않는다.
   - 서버가 LLM의 출력에서 검사하는 것: 글이 1\~2개인가, 빈 글이 없는가, 글마다 원문보다 짧은가, 원문에 없는 숫자가 없는가, 만든 장이 레이아웃 규칙을 통과하는가. 뜻이 바뀌지 않았는지는 검사하지 못한다([spec.md](spec.md) "글 다듬기").
   - 실패하는 경우. 어느 경우에도 장은 바뀌지 않는다.
@@ -281,7 +299,7 @@
 | HTTP | code | 언제 |
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | 요청 형식이 틀림(필수 값 없음, 타입 오류) |
-| 400 | `LAYOUT_RULE_VIOLATION` | 레이아웃 규칙 위반(필수 칸 누락, 목차 항목 수 등). `violations`에 칸별 이유 |
+| 400 | `LAYOUT_RULE_VIOLATION` | 레이아웃 규칙 위반(필수 칸 누락, 목차 항목 수, 강조 범위 등). `violations`에 칸별 이유 |
 | 400 | `TEAM_MEMBER_LIMIT` | 구성원 페이지에 7명 이상 |
 | 400 | `COVER_SLIDE_LOCKED` | 앞·뒤표지를 삭제하거나 옮기려 함, 또는 표지 자리로 옮기려 함 |
 | 400 | `INVALID_IMAGE_REFERENCE` | 슬라이드 내용이 이 덱의 것이 아닌 이미지를 가리킴 |
