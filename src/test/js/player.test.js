@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { playerView, stepIndex } from '../../main/resources/static/js/player.js';
+import { askStart, playerView, stepIndex } from '../../main/resources/static/js/player.js';
 import { byClass, deepFreeze, elements, texts } from './support.js';
 
 // 재생 화면이 받는 슬라이드: 앞표지 + 한 문장 n장 + 뒷표지
@@ -189,4 +189,26 @@ test('공유 보기는 출처 표기를 링크로 그린다(한 장씩, 스크�
 
 	assert.deepEqual(anchors(single).map((node) => node.attrs.href), ['https://pixabay.com/users/817/', 'https://pixabay.com/photos/flower-1/']);
 	assert.equal(anchors(scroll).length, 4);
+});
+
+// ── 편집 화면에서 재생을 시작할 장 ──
+
+test('첫 장을 보고 있으면 묻지 않고 처음부터 재생한다', async () => {
+	assert.equal(await askStart(0, () => assert.fail('묻지 않는다')), 0);
+});
+
+test('다른 장을 보고 있으면 [처음부터]와 [이 장부터]를 묻고, 닫으면 재생하지 않는다', async () => {
+	let asked;
+	const answer = (value) => async (dialog) => {
+		asked = dialog;
+		return value;
+	};
+
+	assert.equal(await askStart(9, answer('first')), 0);
+	assert.equal(await askStart(9, answer('current')), 9);
+	for (const closed of ['close', '']) {
+		assert.equal(await askStart(9, answer(closed)), null);
+	}
+	assert.deepEqual(texts(asked.body[0]), ['처음부터', '이 장부터', '10번째 장']);
+	assert.deepEqual(byClass(asked.body[0], 'button--primary').flatMap((node) => texts(node)), ['처음부터']);
 });

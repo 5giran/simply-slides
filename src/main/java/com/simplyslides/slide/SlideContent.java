@@ -81,7 +81,7 @@ public sealed interface SlideContent {
 		}
 	}
 
-	/** 큰 숫자: 숫자, 설명 한 줄 */
+	/** 큰 숫자: 숫자, 설명 */
 	record BigNumber(String number, String description) implements SlideContent {
 	}
 

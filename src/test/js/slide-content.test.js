@@ -229,3 +229,7 @@ test('레이아웃 바꾸기: 확인 문장은 빠지는 칸을 적고, 글은 �
 	assert.equal(droppedMessage(['설명']), '새 레이아웃에 자리가 없어서 빠지는 칸: 설명. 빠진 글은 되돌릴 수 없어요.');
 	assert.equal(droppedMessage(['사진']), '새 레이아웃에 자리가 없어서 빠지는 칸: 사진. 사진은 "이 덱에서 쓴 이미지"에 남아요.');
 });
+
+test('새 장의 첫 글과 레이아웃을 바꿀 때 받는 글은 한 문장과 사진+글에서만 여러 줄이다', () => {
+	assert.deepEqual(LAYOUT_CHOICES.filter((choice) => choice.multiline).map((choice) => choice.layout), ['STATEMENT', 'PHOTO_TEXT']);
+});

@@ -16,7 +16,7 @@ import {
 	LAYOUT_CHOICES, MAX_TEAM_MEMBERS, addAgendaItem, addTeamMember, changeLayout, defaultImageField, droppedMessage, getField, imageSlotKind,
 	layoutChangeTargets, layoutName, newContent, setField, setImage,
 } from './slide-content.js';
-import { openPlayer, stepIndex } from './player.js';
+import { askStart, openPlayer, stepIndex } from './player.js';
 import { isDeadShareLink, shareLinkChoice } from './share-link.js';
 import { POLISH_TEXT, POLISH_WAIT_MS, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
 import { slideTree } from './slide-render.js';
@@ -281,7 +281,7 @@ async function openLayoutPicker() {
 	// 필수 칸을 먼저 받는다. 빈 슬라이드는 서버가 거부한다(레이아웃 규칙).
 	let text = null;
 	if (choice.first) {
-		text = await inputDialog({ title: choice.name, label: choice.first, okLabel: choice.needsImage ? '사진 고르기' : '만들기', okIcon: choice.needsImage ? 'image' : 'plus' });
+		text = await inputDialog({ title: choice.name, label: choice.first, multiline: choice.multiline, okLabel: choice.needsImage ? '사진 고르기' : '만들기', okIcon: choice.needsImage ? 'image' : 'plus' });
 		if (text === null) {
 			return;
 		}
@@ -350,6 +350,7 @@ async function openLayoutChange() {
 		const text = await inputDialog({
 			title: choice.name,
 			label: choice.first,
+			multiline: choice.multiline,
 			okLabel: change.missing.image ? '사진 고르기' : '바꾸기',
 			okIcon: change.missing.image ? 'image' : 'check',
 		});
@@ -1126,16 +1127,20 @@ function keepCurrentSlide(change) {
 	state.index = index === -1 ? Math.min(state.index, state.deck.slides.length - 1) : index;
 }
 
-// ── 재생: 보고 있는 장부터. 종료하면 재생에서 보던 장으로 돌아온다 ──
+// ── 재생: 처음부터 또는 보고 있는 장부터. 종료하면 재생에서 보던 장으로 돌아온다 ──
 
-function play() {
+async function play() {
+	const start = await askStart(state.index);
+	if (start === null) {
+		return;
+	}
 	// 재생 화면이 화면 전체를 덮는 동안 편집 화면은 숨긴다(뒤에서 스크롤되거나 Tab으로 닿지 않게).
 	root.hidden = true;
 	openPlayer({
 		slides: state.deck.slides,
 		images: imageMap(state.images),
 		theme: state.deck.theme,
-		index: state.index,
+		index: Math.min(start, state.deck.slides.length - 1), // 묻는 사이에 서버에서 다시 읽어 장이 줄었을 수 있다
 		fullscreen: true,
 		onExit: (index) => {
 			state.index = index;

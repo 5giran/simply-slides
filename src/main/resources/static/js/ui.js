@@ -367,15 +367,17 @@ export async function confirmDialog({ title, message, okLabel, okIcon = 'check',
 	return answer === 'ok';
 }
 
-/** 글자 한 칸을 입력받는다. 취소하면 null. 빈 값으로는 확인할 수 없다(required). */
-export async function inputDialog({ title, label, value = '', okLabel = '확인', okIcon = 'check', maxlength }) {
+/** 글자 한 칸을 입력받는다. 취소하면 null. 빈 값으로는 확인할 수 없다(required). multiline이면 여러 줄을 받고 Enter는 줄바꿈이다. */
+export async function inputDialog({ title, label, value = '', okLabel = '확인', okIcon = 'check', maxlength, multiline = false }) {
 	let entered = null;
 	const answer = await openDialog({
 		title,
 		body: [
 			h('label', { class: 'field' }, [
 				h('span', { class: 'field__label' }, [label]),
-				h('input', { class: 'input', name: 'text', type: 'text', value, required: true, maxlength, autocomplete: 'off', autofocus: true, enterkeyhint: 'done' }),
+				multiline
+					? h('textarea', { class: 'input input--multiline', name: 'text', rows: '3', value, required: true, maxlength, autofocus: true, enterkeyhint: 'enter' })
+					: h('input', { class: 'input', name: 'text', type: 'text', value, required: true, maxlength, autocomplete: 'off', autofocus: true, enterkeyhint: 'done' }),
 			]),
 		],
 		actions: [
@@ -386,7 +388,7 @@ export async function inputDialog({ title, label, value = '', okLabel = '확인'
 			if (submitted !== 'ok') {
 				return true;
 			}
-			entered = dialog.querySelector('input[name="text"]').value.trim();
+			entered = dialog.querySelector('[name="text"]').value.trim();
 			return entered !== '';
 		},
 	});

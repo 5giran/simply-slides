@@ -11,10 +11,10 @@ export const MAX_TEAM_MEMBERS = 6;
  * - sample: 고르기 화면의 미리보기에 그릴 내용
  */
 export const LAYOUT_CHOICES = [
-	{ layout: 'STATEMENT', group: 'emphasis', name: '한 문장', first: '강조할 문장', sample: { text: '한 장에 하나만' } },
+	{ layout: 'STATEMENT', group: 'emphasis', name: '한 문장', first: '강조할 문장', multiline: true, sample: { text: '한 장에 하나만' } },
 	{ layout: 'FULL_PHOTO', group: 'emphasis', name: '사진 꽉', needsImage: true, sample: {} },
-	{ layout: 'PHOTO_TEXT', group: 'emphasis', name: '사진+글', first: '강조할 글', needsImage: true, sample: { text: '글' } },
-	{ layout: 'BIG_NUMBER', group: 'emphasis', name: '큰 숫자', first: '강조할 숫자', sample: { number: '87%', description: '설명 한 줄' } },
+	{ layout: 'PHOTO_TEXT', group: 'emphasis', name: '사진+글', first: '강조할 글', multiline: true, needsImage: true, sample: { text: '글' } },
+	{ layout: 'BIG_NUMBER', group: 'emphasis', name: '큰 숫자', first: '강조할 숫자', sample: { number: '87%', description: '설명' } },
 	{ layout: 'TEAM', group: 'structure', name: '구성원', first: '첫 구성원의 이름', sample: { members: [{ name: '이름' }, { name: '이름' }, { name: '이름' }] } },
 	{ layout: 'AGENDA', group: 'structure', name: '목차', first: '첫 항목', sample: { items: ['배경', '문제', '해결'] } },
 ];

@@ -422,6 +422,29 @@ test('강조 글자는 길수록 작은 크기 단계를 받는다', () => {
 	assert.equal(stepOf('가'.repeat(1000)), 4);
 });
 
+test('강조 글자는 글자 수가 적어도 줄 수가 3줄, 5줄, 8줄을 넘을 때마다 한 단계씩 작아진다', () => {
+	const stepOf = (lines) => {
+		const [node] = byClass(slideTree(slide('STATEMENT', { text: Array(lines).fill('가').join('\n') })), 'statement__text');
+		return Number(node.attrs.class.match(/fit-(\d)/)[1]);
+	};
+
+	assert.deepEqual([1, 3, 4, 5, 6, 8, 9].map(stepOf), [1, 1, 2, 2, 3, 3, 4]);
+});
+
+test('편집할 때 여러 줄을 받는 칸과 한 줄인 칸', () => {
+	const lines = { multi: new Set(), single: new Set() };
+	for (const layout of Object.keys(FULL)) {
+		for (const node of elements(slideTree(slide(layout, FULL[layout]), { editable: true }))) {
+			if (node.attrs['data-field']) {
+				lines[node.attrs['data-multiline'] ? 'multi' : 'single'].add(node.attrs['data-field'].replace(/\d+/, 'N'));
+			}
+		}
+	}
+
+	assert.deepEqual([...lines.multi].sort(), ['caption', 'contact', 'description', 'message', 'subtitle', 'text', 'title']);
+	assert.deepEqual([...lines.single].sort(), ['items.N', 'members.N.name', 'members.N.role', 'number']);
+});
+
 test('큰 숫자는 글자 수 단계가 더 촘촘하다(훨씬 크게 그리므로)', () => {
 	const stepOf = (number) => {
 		const [node] = byClass(slideTree(slide('BIG_NUMBER', { number })), 'big-number__number');
