@@ -8,6 +8,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import com.simplyslides.deck.DeckRepository;
 import com.simplyslides.deck.DeckUsageRecorder;
@@ -34,9 +35,13 @@ public class EditTokenAuthenticationFilter extends OncePerRequestFilter {
 
 	private final DeckUsageRecorder deckUsage;
 
-	public EditTokenAuthenticationFilter(DeckRepository deckRepository, DeckUsageRecorder deckUsage) {
+	private final HandlerExceptionResolver handlerExceptionResolver;
+
+	public EditTokenAuthenticationFilter(DeckRepository deckRepository, DeckUsageRecorder deckUsage,
+			HandlerExceptionResolver handlerExceptionResolver) {
 		this.deckRepository = deckRepository;
 		this.deckUsage = deckUsage;
+		this.handlerExceptionResolver = handlerExceptionResolver;
 	}
 
 	/**
@@ -56,15 +61,27 @@ public class EditTokenAuthenticationFilter extends OncePerRequestFilter {
 		String header = request.getHeader(HttpHeaders.AUTHORIZATION);
 		if (header != null && header.startsWith(BEARER)) {
 			String token = header.substring(BEARER.length()).trim();
-			deckRepository.findByEditTokenHash(Tokens.sha256Hex(token)).ifPresent(deck -> {
-				// 편집 토큰으로 온 요청은 모두 이 덱이 "쓰인" 것이다. 하루에 한 번만 DB에 쓴다(DeckUsageRecorder).
-				deckUsage.record(deck.getId(), deck.getLastUsedAt());
-				SecurityContext context = SecurityContextHolder.createEmptyContext();
-				context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(deck, null, List.of()));
-				SecurityContextHolder.setContext(context);
-			});
+			try {
+				authenticate(token);
+			}
+			catch (RuntimeException failed) {
+				// 토큰을 확인하지 못했다(DB에 닿지 못함 등). 필터의 예외는 GlobalExceptionHandler를 저절로 거치지 않아서 직접 넘긴다.
+				// 토큰이 틀린 것이 아니므로 401로 답하지 않는다. 화면이 멀쩡한 편집 링크를 끊긴 것으로 보면 안 된다.
+				handlerExceptionResolver.resolveException(request, response, null, failed);
+				return;
+			}
 		}
 		chain.doFilter(request, response);
+	}
+
+	private void authenticate(String token) {
+		deckRepository.findByEditTokenHash(Tokens.sha256Hex(token)).ifPresent(deck -> {
+			// 편집 토큰으로 온 요청은 모두 이 덱이 "쓰인" 것이다. 하루에 한 번만 DB에 쓴다(DeckUsageRecorder).
+			deckUsage.record(deck.getId(), deck.getLastUsedAt());
+			SecurityContext context = SecurityContextHolder.createEmptyContext();
+			context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(deck, null, List.of()));
+			SecurityContextHolder.setContext(context);
+		});
 	}
 
 }
