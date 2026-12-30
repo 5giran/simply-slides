@@ -15,6 +15,7 @@ export function emphasisFields(layout) {
 
 /**
  * 이 장의 강조. 값이 없거나 글을 벗어나면 첫 글 칸 전체다. 고를 수 없는 레이아웃이면 null.
+ * 양 끝의 빈칸은 뗀 범위다.
  *
  * @returns { field, start, end, whole } whole은 앞뒤 빈칸을 뺀 글 전체를 덮는가
  */
@@ -25,9 +26,10 @@ export function emphasisOf(layout, content) {
 	}
 	const { field, start, end } = content.emphasis ?? {};
 	if (fields.includes(field) && isInside(textOf(content, field), start, end)) {
-		return { field, start, end, whole: coversAll(textOf(content, field), { start, end }) };
+		return { field, ...trimmed(textOf(content, field), { start, end }), whole: coversAll(textOf(content, field), { start, end }) };
 	}
-	return { field: fields[0], start: 0, end: textOf(content, fields[0]).length, whole: true };
+	const text = textOf(content, fields[0]);
+	return { field: fields[0], ...(trimmed(text, { start: 0, end: text.length }) ?? { start: 0, end: 0 }), whole: true };
 }
 
 /**

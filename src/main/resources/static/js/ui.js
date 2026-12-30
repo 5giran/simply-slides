@@ -266,8 +266,9 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_PX = 10;
 
 /**
- * container 안에서 selector에 맞는 요소를 길게 누르면 handler(그 요소)를 부른다.
- * 전체보기의 썸네일(옮기기·삭제)과 이미지 패널의 사진(삭제)이 함께 쓴다.
+ * container 안에서 selector에 맞는 요소를 길게 누르면 handler(그 요소, press)를 부른다.
+ * press는 { pointerId, x, y }(누른 손가락과 누른 자리)다. 마우스 오른쪽 버튼이면 이어서 그을 손가락이 없어서 pointerId가 null이다.
+ * 전체보기의 썸네일(옮기기·삭제), 이미지 패널의 사진(삭제), 슬라이드의 글자(강조 고르기)가 함께 쓴다.
  * - 누른 채 0.5초가 지나면 길게 누른 것이다. 그 전에 손가락이 움직이거나(스크롤) 떼어지면 취소한다.
  * - 마우스에서는 오른쪽 버튼이 길게 누르기를 대신한다. 길게 누르면 브라우저가 띄우는 메뉴는 막는다.
  * - 길게 누른 손가락을 뗄 때 따라오는 click은 여기서 삼킨다. 그 요소를 "누르는" 동작이 함께 일어나지 않게 한다.
@@ -275,8 +276,8 @@ const LONG_PRESS_MOVE_PX = 10;
  */
 export function onLongPress(container, selector, handler) {
 	let timer = null;
-	let startX = 0;
-	let startY = 0;
+	let press = null; // 누른 손가락과 자리: { pointerId, x, y }
+	let byMouse = false;
 	let fired = false; // 이번 누르기에서 handler를 이미 불렀는가
 
 	const cancel = () => {
@@ -287,9 +288,9 @@ export function onLongPress(container, selector, handler) {
 		const element = event.target.closest(selector);
 		return element && container.contains(element) && !element.disabled ? element : null;
 	};
-	const fire = (element) => {
+	const fire = (element, at) => {
 		fired = true;
-		handler(element);
+		handler(element, at);
 	};
 
 	container.addEventListener('pointerdown', (event) => {
@@ -299,15 +300,15 @@ export function onLongPress(container, selector, handler) {
 		if (!element) {
 			return;
 		}
-		startX = event.clientX;
-		startY = event.clientY;
+		press = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+		byMouse = event.pointerType === 'mouse';
 		timer = setTimeout(() => {
 			timer = null;
-			fire(element);
+			fire(element, press);
 		}, LONG_PRESS_MS);
 	});
 	container.addEventListener('pointermove', (event) => {
-		if (timer && Math.hypot(event.clientX - startX, event.clientY - startY) > LONG_PRESS_MOVE_PX) {
+		if (timer && Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_MOVE_PX) {
 			cancel();
 		}
 	});
@@ -320,10 +321,11 @@ export function onLongPress(container, selector, handler) {
 			return;
 		}
 		event.preventDefault();
+		const pressing = timer !== null && !byMouse; // 손가락을 떼지 않은 채 브라우저의 메뉴가 타이머보다 먼저 왔다
 		cancel();
 		// 터치 기기는 타이머와 contextmenu가 둘 다 일어난다. 타이머가 먼저 불렀으면 또 부르지 않는다.
 		if (!fired) {
-			fire(element);
+			fire(element, pressing ? press : { pointerId: null, x: event.clientX, y: event.clientY });
 		}
 	});
 

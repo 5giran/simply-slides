@@ -7,6 +7,8 @@ import { applyOrder, insertSlide, moveCells, photoSlideAfter, positionAfter, rem
 import { openThemePicker } from './deck-theme.js';
 import { findDeck, forgetDeck, forgetShareToken, rememberDeck, rememberShareToken, replaceEditToken } from './deck-store.js';
 import { h, mount, toDom } from './dom.js';
+import { emphasisFields, pickedContent, resumePicking, withEmphasis } from './emphasis.js';
+import { emphasisPicker, repaintEmphasis } from './emphasis-picker.js';
 import { imageMap } from './image-fit.js';
 import { onPhotoMove } from './image-move.js';
 import { cropTarget, imagePanelView, slidesUsingImage, unusedFailures, upsertImage } from './image-panel.js';
@@ -21,7 +23,7 @@ import { isDeadShareLink, shareLinkChoice } from './share-link.js';
 import { POLISH_TEXT, POLISH_WAIT_MS, openPolishDialog, polishDoneMessage, polishSteps } from './slide-polish.js';
 import { slideTree } from './slide-render.js';
 import { slideTurner } from './slide-turn.js';
-import { layoutChangeable, showStagePage, showStageTools, stageView, topbar } from './stage.js';
+import { layoutChangeable, pickingBottombar, pickingTopbar, showPicking, showStagePage, showStageTools, stageView, topbar } from './stage.js';
 import {
 	importErrorMessage, importFailureMessage, moreStarted, newStockState, normalizeQuery, sameQuery, searchFailed, searchFinished, searchStarted,
 	stockPreviewView, stockResultsView, stockSearchView,
@@ -45,6 +47,8 @@ const state = {
 	index: 0, // 보고 있는 슬라이드의 순서
 	view: 'slide', // 'slide'(한 장 편집) | 'overview'(전체보기)
 	movingId: null, // 전체보기에서 옮기려고 고른 슬라이드의 ID. 없으면 null
+	// 강조를 고르는 중일 때 { slideId, layout, content }(emphasis.js). content는 고르던 내용이고, 덱은 [완료]에서만 바꾼다
+	picking: null,
 };
 
 let api = editApi(state.token);
@@ -52,9 +56,19 @@ const root = document.getElementById('app');
 
 function render() {
 	turner.cancel();
+	keepPicking();
 	const scrollY = window.scrollY;
+	const knob = document.activeElement?.dataset.knob;
 	mount(root, view(state));
 	window.scrollTo(0, scrollY);
+	showPicking(root, state.picking !== null);
+	if (state.picking) {
+		repaintEmphasis(root, state.picking.layout, state.picking.content);
+		picker.place();
+		if (knob) {
+			focusKnob(knob);
+		}
+	}
 	renderPanel();
 }
 
@@ -70,6 +84,13 @@ const turner = slideTurner({
 		state.index = index;
 		showStagePage(root, { slides: state.deck.slides, index }, slide, direction, drawing());
 	},
+});
+
+// 강조를 고르는 동안의 손(emphasis-picker.js). 고르던 내용은 state.picking에만 두고, 저장은 [완료]가 한다.
+const picker = emphasisPicker(root, {
+	picking: () => state.picking,
+	change: changeEmphasis,
+	moved: noticeOneEmphasis,
 });
 
 function currentSlide() {
@@ -259,6 +280,85 @@ function saveContent(slide, content, layout = slide.layout) {
 	state.deck.slides = replaceSlide(state.deck.slides, changed);
 	mutate((etag) => api.replaceSlide(etag, slide.id, { layout, content }));
 	return changed;
+}
+
+// ── 강조 고르기: 슬라이드 아래의 [강조]나 단어 길게 누르기 ──
+
+/**
+ * 강조를 고르기 시작한다. 화면을 다시 그리지 않고 막대만 바꾼다. 길게 누른 손가락이 닿아 있는 칸이 사라지면 이어서 그을 수 없다.
+ *
+ * @param press 길게 눌러 들어왔으면 그 손가락(ui.js onLongPress). 그 단어로 옮기고, 떼지 않고 그으면 넓어진다
+ */
+function startPicking(press = null) {
+	turner.cancel();
+	// 방금 넘긴 장이 아직 들어오는 중이면 자리에 놓는다. 움직이는 중에 재면 손잡이가 어긋난다.
+	root.querySelector('.stage__slide > .slide:last-child').getAnimations().forEach((animation) => animation.finish());
+	const { id, layout, content } = currentSlide();
+	state.picking = { slideId: id, layout, content };
+	showPicking(root, true);
+	picker.place();
+	if (press) {
+		picker.hold(press);
+	}
+	else {
+		focusKnob('end');
+	}
+}
+
+function focusKnob(side) {
+	root.querySelector(`[data-knob="${side}"]`)?.focus({ preventScroll: true });
+}
+
+function changeEmphasis(range) {
+	const { layout, content } = state.picking;
+	state.picking = { ...state.picking, content: withEmphasis(layout, content, range) };
+	repaintEmphasis(root, layout, state.picking.content);
+}
+
+// [전체 칠하기]: 첫 글 칸 전체. 고르기 전과 같은 모습이다.
+function paintAll() {
+	const { layout, content } = state.picking;
+	const [field] = emphasisFields(layout);
+	changeEmphasis({ field, start: 0, end: content[field].length });
+	picker.place();
+}
+
+// 강조를 처음 옮긴 뒤에 한 번만 알린다.
+let oneEmphasisNoticed = false;
+
+function noticeOneEmphasis() {
+	if (!oneEmphasisNoticed) {
+		oneEmphasisNoticed = true;
+		toast('강조는 한 장에 하나예요. 다른 곳을 누르면 옮겨 가요.');
+	}
+}
+
+/** 고르기를 끝낸다. save가 true이고 바뀐 것이 있을 때만 한 번 저장한다. 아니면 들어오기 전의 모습으로 돌아간다. */
+function endPicking(save) {
+	const { picking } = state;
+	if (picking === null) {
+		return;
+	}
+	state.picking = null;
+	picker.cancel();
+	const before = currentSlide();
+	const content = save ? pickedContent(before, picking) : null;
+	const slide = content ? saveContent(before, content) : before;
+	repaintEmphasis(root, slide.layout, slide.content);
+	showPicking(root, false);
+	showStageTools(root, slide);
+	picker.place();
+	root.querySelector('[data-key="emphasis"]').focus({ preventScroll: true });
+}
+
+// 화면을 다시 그리기 전에: 끌던 것은 놓고 고르던 범위는 남긴다. 다른 기기에서 그 장을 지웠거나 글을 고쳤으면 고르기를 그만둔다.
+// 다른 기기에서 앞에 장을 넣으면 순서가 밀린다. 고르던 장을 계속 보여 준다.
+function keepPicking() {
+	picker.cancel();
+	state.picking = state.status === 'ready' ? resumePicking(state.picking, state.deck.slides) : null;
+	if (state.picking) {
+		state.index = state.deck.slides.findIndex((slide) => slide.id === state.picking.slideId);
+	}
 }
 
 // ── 새 장: 레이아웃 고르기 ──
@@ -1430,16 +1530,18 @@ function view({ status, deck, index, view: screen, movingId }) {
 			// 전체보기는 장 하나를 보는 화면이 아니라서 레이아웃을 바꾸지 않는다.
 			changeable: screen !== 'overview' && layoutChangeable(deck.slides[index].layout),
 		}, { rename: renameDeck, changeLayout: openLayoutChange, openExport }),
+		screen === 'slide' && pickingTopbar(),
 		screen === 'overview'
 			? overview(deck, index, movingId)
-			: stageView({ slides: deck.slides, index }, drawing(), { polish: openPolish }),
+			: stageView({ slides: deck.slides, index }, drawing(), { pickEmphasis: () => startPicking(), polish: openPolish }),
 		// 자주 쓰는 기능은 엄지가 닿는 아래에, 숨은 메뉴 없이 글자를 붙여 둔다.
-		h('nav', { class: 'bottombar' }, [
+		h('nav', { class: 'bottombar', 'data-mode': 'edit' }, [
 			button({ icon: 'grid', label: '전체보기', 'aria-pressed': String(screen === 'overview'), onclick: openOverview }),
 			button({ icon: 'plus', label: '새 장', onclick: openLayoutPicker }),
 			button({ icon: 'image', label: '이미지', onclick: () => openImagePanel() }),
 			button({ icon: 'play', label: '재생', onclick: play }),
 		]),
+		screen === 'slide' && pickingBottombar({ cancel: () => endPicking(false), paintAll, done: () => endPicking(true) }),
 	]);
 }
 
@@ -1497,6 +1599,10 @@ function forgetAndGoHome() {
 
 // 화면을 다시 그려도 유지되도록, 슬라이드와 썸네일을 누르는 동작은 바깥(root)에서 한 번만 듣는다.
 root.addEventListener('click', (event) => {
+	// 강조를 고르는 동안에는 글자 고치기, 이미지 패널, 추가 버튼을 열지 않는다. 위아래 버튼은 각자 듣는다.
+	if (state.picking) {
+		return;
+	}
 	// 슬라이드 위의 글자 칸 → 그 자리에서 고친다
 	const slot = event.target.closest('.stage__slide [data-field]');
 	if (slot && !slot.querySelector('.slot-input')) {
@@ -1535,12 +1641,24 @@ root.addEventListener('click', (event) => {
 // 전체보기의 썸네일을 길게 누르면(마우스는 오른쪽 버튼) 옮기기·삭제 메뉴를 연다. 옮기는 중의 썸네일은 disabled라 듣지 않는다.
 onLongPress(root, '.thumb[data-slide-id]', (thumb) => openSlideActions(Number(thumb.dataset.slideId)));
 
+// 슬라이드의 글자를 길게 누르면 그 단어부터 강조를 고른다. 글자를 고치는 중인 칸은 듣지 않는다(입력 칸의 붙여넣기 메뉴가 떠야 한다).
+// 확대해 보는 중의 한 손가락은 화면을 옮기는 데 쓰인다.
+onLongPress(root, '.stage__slide [data-emphasis]:not(:has(.slot-input))', (slot, press) => {
+	if (state.picking === null && !zoomedIn()) {
+		startPicking(press);
+	}
+});
+
 // 한 장 편집에서 슬라이드를 가로로 밀면 옆 장으로 간다(swipe.js). 첫 장과 마지막 장에서는 그대로다.
 // 글자를 고치는 중에는 넘기지 않는다. 입력 칸 위에서 움직이는 손가락은 커서를 옮기거나 글자를 고르는 중이다.
 // 화면을 확대해 보는 중에도 넘기지 않는다. 그동안에는 한 손가락이 확대한 화면을 옮긴다(app.css .is-zoomed).
+// 강조를 고르는 중에도 넘기지 않는다. 길게 눌러 그은 손가락은 누를 때는 고르는 중이 아니었으므로 뗄 때 한 번 더 본다.
 onSwipe(root, '.stage', {
-	enabled: () => !root.querySelector('.slot-input') && !zoomedIn(),
+	enabled: () => !root.querySelector('.slot-input') && !zoomedIn() && !state.picking,
 	swipe: (direction) => {
+		if (state.picking) {
+			return;
+		}
 		const from = turner.target(state.index);
 		const index = stepIndex(from, direction, state.deck.slides.length);
 		if (index !== from) {
@@ -1550,7 +1668,21 @@ onSwipe(root, '.stage', {
 });
 window.visualViewport?.addEventListener('resize', () => root.classList.toggle('is-zoomed', zoomedIn()));
 
+// 손잡이의 자리는 화면에서 잰 값이다. 글자의 자리가 달라지면 다시 맞춘다.
+window.addEventListener('resize', () => picker.place());
+document.fonts?.ready.then(() => picker.place());
+
+document.addEventListener('keydown', (event) => {
+	if (event.key === 'Escape' && state.picking) {
+		event.preventDefault();
+		endPicking(false);
+	}
+});
+
 root.addEventListener('keydown', (event) => {
+	if (state.picking) {
+		return;
+	}
 	if (event.key === 'Enter' && event.target.matches('.stage__slide [data-field]')) {
 		event.preventDefault();
 		startEditing(event.target);

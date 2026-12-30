@@ -29,6 +29,12 @@ test('값이 있으면 그 범위이고, 빈칸을 뺀 글 전체를 덮으면 �
 	assert.equal(emphasisOf('STATEMENT', { text: ' 가나\n', emphasis: picked(1, 3) }).whole, true);
 });
 
+test('강조의 양 끝에는 빈칸이 없다(빈칸이 든 값이 저장돼 있어도)', () => {
+	assert.deepEqual(emphasisOf('STATEMENT', { text: TEXT, emphasis: picked(4, 10) }), { ...picked(5, 9), whole: false });
+	assert.deepEqual(emphasisOf('STATEMENT', { text: ' 가나 \n' }), { ...picked(1, 3), whole: true });
+	assert.deepEqual(emphasisOf('STATEMENT', { text: '  ' }), { ...picked(0, 0), whole: true });
+});
+
 test('글을 벗어난 값은 없는 것으로 본다', () => {
 	const whole = emphasisOf('STATEMENT', { text: 'a😀 b' });
 	for (const emphasis of [

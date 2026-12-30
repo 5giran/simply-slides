@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { showPlayerPage } from '../../main/resources/static/js/player.js';
 import { SLIDE_WAIT_MS, imagesReady, replaceSlide, slideTurner } from '../../main/resources/static/js/slide-turn.js';
-import { showStagePage, showStageTools, stageView, topbar } from '../../main/resources/static/js/stage.js';
+import { showStagePage, showPicking, showStageTools, stageView, topbar } from '../../main/resources/static/js/stage.js';
 import { byClass, elements, texts } from './support.js';
 
 // Issue #98 완료 조건 (docs/acceptance.md "장이 바뀌는 모습").
@@ -186,6 +186,8 @@ test('편집 화면은 슬라이드와 그 장에 딸린 버튼의 상태만 바
 		'.stage__progress': { value: 1 },
 		'[data-key="layout"]': layout,
 		'[data-key="polish"]': { hidden: true },
+		'[data-key="emphasis"]': { hidden: true },
+		'.stage__emphasized': { textContent: '' },
 	};
 	const screen = fakeScreen(parts);
 
@@ -194,15 +196,23 @@ test('편집 화면은 슬라이드와 그 장에 딸린 버튼의 상태만 바
 	assert.equal(parts['.stage__progress'].value, 2);
 	assert.equal(attributes['aria-label'], '레이아웃 바꾸기, 지금은 한 문장');
 	assert.deepEqual([layout.disabled, parts['[data-key="polish"]'].hidden], [false, false]);
+	assert.equal(parts['[data-key="emphasis"]'].hidden, false);
+	assert.equal(parts['.stage__emphasized'].textContent, SLIDES[1].content.text);
 
 	showStagePage(screen, { slides: SLIDES, index: 3 }, fakeSlide(), 1);
 	assert.equal(attributes['aria-label'], '레이아웃 바꾸기, 지금은 뒷표지');
 	assert.deepEqual([layout.disabled, parts['[data-key="polish"]'].hidden], [true, true]);
+	assert.equal(parts['[data-key="emphasis"]'].hidden, true);
 });
 
 test('글을 고쳐 길어지면 화면 전체를 다시 그리지 않고 [글 다듬기]가 나타난다', () => {
 	const polish = { hidden: true };
-	const screen = fakeScreen({ '[data-key="layout"]': { disabled: false, setAttribute() {} }, '[data-key="polish"]': polish });
+	const screen = fakeScreen({
+		'[data-key="layout"]': { disabled: false, setAttribute() {} },
+		'[data-key="polish"]': polish,
+		'[data-key="emphasis"]': {},
+		'.stage__emphasized': {},
+	});
 
 	showStageTools(screen, SLIDES[1]);
 	assert.equal(polish.hidden, false);
@@ -223,6 +233,30 @@ test('위 툴바는 홈, 제목, 레이아웃, 내보내기이고 바꿀 수 없
 	}
 	const cover = topbar({ title: '분기 보고', layout: 'BACK_COVER', changeable: false }, actions);
 	assert.equal(cover.children[2].attrs['aria-label'], '레이아웃 바꾸기, 지금은 뒷표지');
+});
+
+test('강조 버튼은 지금 강조한 글을 보여 주고, 고를 수 없는 장에는 없다', () => {
+	const emphasisButton = (slide) => elements(stageView({ slides: [slide], index: 0 }, {}, {})).find((node) => node.attrs['data-key'] === 'emphasis');
+	const picked = { ...SLIDES[1], content: { text: '메모에서 발표까지', emphasis: { field: 'text', start: 5, end: 9 } } };
+
+	assert.deepEqual(texts(emphasisButton(picked)), ['강조', '발표까지']);
+	assert.equal(emphasisButton(picked).attrs.hidden, false);
+	for (const slide of [SLIDES[0], SLIDES[2], SLIDES[3]]) {
+		assert.equal(emphasisButton(slide).attrs.hidden, true, slide.layout);
+	}
+});
+
+test('고르는 화면으로 들어가고 나올 때 두 모양의 막대를 숨기고 보이기만 한다', () => {
+	const bars = [{ dataset: { mode: 'edit' }, hidden: false }, { dataset: { mode: 'pick' }, hidden: true }];
+	const classes = {};
+	const screen = { querySelectorAll: () => bars, classList: { toggle: (name, on) => {
+		classes[name] = on;
+	} } };
+
+	showPicking(screen, true);
+	assert.deepEqual([bars[0].hidden, bars[1].hidden, classes['is-picking']], [true, false, true]);
+	showPicking(screen, false);
+	assert.deepEqual([bars[0].hidden, bars[1].hidden, classes['is-picking']], [false, true, false]);
 });
 
 test('슬라이드 아래 줄에는 레이아웃이 없다', () => {
